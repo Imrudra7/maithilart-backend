@@ -1,0 +1,39 @@
+# Environment & Secrets
+.env
+*.env
+*.env.local
+!.env.example
+config/*.env
+
+# Runtime, Logs & Artifacts
+.local/
+runtime/
+logs/
+LOG_PATH_IS_UNDEFINED/
+dist-jars/
+*.log
+*.log.gz
+*.pid
+pids.csv
+
+# Maven & Java
+target/
+**/target/
+!.mvn/wrapper/maven-wrapper.jar
+*.jar
+*.war
+*.ear
+hs_err_pid*
+replay_pid*
+
+# IDE & OS
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.metadata/
+*.iml
+.DS_Store
+Thumbs.db

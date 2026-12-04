@@ -1,0 +1,12 @@
+-- Run with:
+-- psql -U postgres -f init-db/local-bootstrap.psql
+
+SELECT 'CREATE DATABASE auth_db'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'auth_db')\gexec
+
+SELECT 'CREATE USER auth_user WITH PASSWORD ''auth123'''
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'auth_user')\gexec
+
+ALTER DATABASE auth_db OWNER TO auth_user;
+\connect auth_db
+\i init-db/schema.sql

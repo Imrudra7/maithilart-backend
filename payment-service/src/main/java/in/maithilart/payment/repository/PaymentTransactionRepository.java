@@ -1,0 +1,24 @@
+package in.maithilart.payment.repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+
+import in.maithilart.payment.entity.PaymentTransaction;
+
+public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID>, JpaSpecificationExecutor<PaymentTransaction> {
+
+	Optional<PaymentTransaction> findByPaymentIdAndUserId(UUID paymentId, UUID userId);
+
+	Optional<PaymentTransaction> findByOrderId(UUID orderId);
+
+	Boolean existsByOrderId(UUID orderId);
+
+	Optional<PaymentTransaction> findByProviderPaymentId(String gatewayPaymentId);
+
+	Optional<PaymentTransaction> findByProviderOrderId(String providerOrderId);
+
+	long countByStatus(String status);
+}

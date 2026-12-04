@@ -1,0 +1,39 @@
+package in.maithilart.notification.service.impl;
+
+import org.springframework.stereotype.Service;
+
+import in.maithilart.common.dto.NotificationDeliveryRecord;
+import in.maithilart.notification.dispatcher.NotificationDispatcher;
+import in.maithilart.notification.dto.EmailProviderResult;
+import in.maithilart.notification.entity.Notification;
+import in.maithilart.notification.repository.NotificationDeliveryRepository;
+import in.maithilart.notification.repository.NotificationRepository;
+import in.maithilart.notification.service.INotificationService;
+
+@Service
+public class NotificationService implements INotificationService {
+
+	private final NotificationRepository notificationRepository;
+	private final NotificationDispatcher dispatcher;
+
+
+	public NotificationService(NotificationRepository notificationRepository, NotificationDispatcher dispatcher) {
+		this.notificationRepository = notificationRepository;
+		this.dispatcher = dispatcher;
+	}
+
+	@Override
+	public EmailProviderResult handleNotifications(NotificationDeliveryRecord delivery) throws Exception {
+
+		Notification notification = notificationRepository.findById(delivery.getNotificationId()).orElseThrow(
+				() -> new IllegalArgumentException("Notification not found: " + delivery.getNotificationId()));
+
+		System.out.println("Processing delivery: " + delivery.getDeliveryId() + " | Notification: "
+				+ notification.getNotificationId() + " | Channel: " + notification.getChannel());
+		
+		return dispatcher.dispatch(notification, delivery);	
+		
+
+	}
+
+}

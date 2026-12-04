@@ -1,0 +1,102 @@
+name: Build & Release MaithilArt JARs
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - "**.md"
+      - "infrastructure/**"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (leave 'latest' for rolling server updates)"
+        required: false
+        default: "latest"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build shared library and all 11 Spring Boot JARs
+        run: |
+          mvn -B -T 1C clean install -DskipTests
+          mvn -B -f notification-service/pom.xml test -Dtest=TemplateEngineAndResolverTest
+          mvn -B -f api-gateway/pom.xml test
+
+      - name: Package clean runtime bundle (dist-jars)
+        run: |
+          mkdir -p dist-jars/init-db dist-jars/scripts
+
+          SERVICES=(
+            auth-service
+            user-service
+            product-service
+            cart-service
+            order-service
+            payment-service
+            inventory-service
+            notification-service
+            maithil-eventbus
+            batch-service
+            api-gateway
+          )
+
+          for svc in "${SERVICES[@]}"; do
+            jar_path=$(find "$svc/target" -maxdepth 1 -type f -name "*.jar" ! -name "*.original" ! -name "*-plain.jar" | head -n 1)
+            if [ -z "$jar_path" ]; then
+              echo "ERROR: Runnable JAR not found for $svc" >&2
+              exit 1
+            fi
+            cp "$jar_path" "dist-jars/${svc}.jar"
+          done
+
+          cp init-db/schema.sql dist-jars/init-db/
+          cp init-db/prod-bootstrap.psql dist-jars/init-db/
+          cp scripts/maithilart.ps1 dist-jars/scripts/ 2>/dev/null || true
+          cp scripts/maithilart.sh dist-jars/scripts/ 2>/dev/null || true
+          cp scripts/setup-prod-db.ps1 dist-jars/scripts/ 2>/dev/null || true
+          cp scripts/setup-prod-db.sh dist-jars/scripts/ 2>/dev/null || true
+          cp .env.example dist-jars/
+
+          (cd dist-jars && sha256sum *.jar > SHA256SUMS.txt)
+          ls -lh dist-jars/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maithilart-jars-${{ github.run_number }}
+          path: dist-jars/
+          retention-days: 30
+
+      - name: Publish rolling GitHub Release with all JARs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || 'latest' }}
+          name: MaithilArt Backend JARs (${{ inputs.release_tag || 'latest' }})
+          body: |
+            Automated Spring Boot fat-JAR build for commit `${{ github.sha }}`.
+            Includes all 11 runnable microservice JARs, `SHA256SUMS.txt`, DB bootstrap scripts, and `.env.example`.
+          files: |
+            dist-jars/*.jar
+            dist-jars/SHA256SUMS.txt
+            dist-jars/.env.example
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
