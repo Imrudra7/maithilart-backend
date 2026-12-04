@@ -476,8 +476,9 @@ function Ensure-DatabaseReady {
 }
 
 function Verify-JarIntegrity {
+    param([string]$TargetDir = $JarDir)
     foreach ($svc in $Services) {
-        $jarPath = Join-Path $JarDir "$($svc.Name).jar"
+        $jarPath = Join-Path $TargetDir "$($svc.Name).jar"
         if (-not (Test-Path $jarPath)) {
             throw "Missing JAR: $jarPath. Run '.\scripts\maithilart.cmd deploy' (or 'download'/'build') first."
         }
@@ -486,12 +487,12 @@ function Verify-JarIntegrity {
             throw "Corrupt/incomplete JAR ($len bytes): $jarPath"
         }
     }
-    $sumFile = Join-Path $JarDir "SHA256SUMS.txt"
+    $sumFile = Join-Path $TargetDir "SHA256SUMS.txt"
     if (Test-Path $sumFile) {
         foreach ($line in Get-Content $sumFile) {
             if ($line -match '^([a-fA-F0-9]{64})\s+\*?(.+)$') {
                 $expected = $Matches[1].ToLowerInvariant()
-                $file = Join-Path $JarDir $Matches[2].Trim()
+                $file = Join-Path $TargetDir $Matches[2].Trim()
                 if (Test-Path $file) {
                     $actual = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
                     if ($actual -ne $expected) {
@@ -550,7 +551,23 @@ function Invoke-Preflight {
     Write-Ok "Preflight checks completed"
 }
 
+function Promote-StagedJars {
+    $StagingDir = Join-Path $RuntimeDir "jars-staging"
+    if (-not (Test-Path $StagingDir)) { return }
+    Get-ChildItem -Path $JarDir -Filter "*.tmp" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    foreach ($item in (Get-ChildItem -Path $StagingDir -File)) {
+        $dest = Join-Path $JarDir $item.Name
+        if (Test-Path $dest) {
+            Remove-Item -Force $dest
+        }
+        Move-Item -Force $item.FullName $dest
+    }
+    Remove-Item -Recurse -Force $StagingDir -ErrorAction SilentlyContinue
+    Write-Ok "Activated newly staged JARs in $JarDir"
+}
+
 function Download-JarsFromGitHub {
+    param([switch]$StageOnly)
     Ensure-Directories
     Load-DotEnv -Path $EnvFile
 
@@ -571,34 +588,54 @@ function Download-JarsFromGitHub {
         "https://api.github.com/repos/$effectiveRepo/releases/tags/$effectiveTag"
     }
 
-    Write-Info "Fetching release metadata from $apiUrl..."
-    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
+    $release = $null
+    for ($try = 1; $try -le 4; $try++) {
+        Write-Info "Fetching release metadata from $apiUrl..."
+        $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
+        $missing = @()
+        foreach ($svc in $Services) {
+            $assetName = "$($svc.Name).jar"
+            if (-not ($release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1)) {
+                $missing += $assetName
+            }
+        }
+        if ($missing.Count -eq 0) { break }
+        if ($try -lt 4) {
+            Write-Warn "Release '$($release.tag_name)' is missing $($missing.Count) asset(s) (GitHub Actions may still be uploading). Retrying in 10s ($try/4)..."
+            Start-Sleep -Seconds 10
+        } else {
+            throw "Missing release asset(s) in release '$($release.tag_name)': $($missing -join ', ')"
+        }
+    }
+
+    $StagingDir = Join-Path $RuntimeDir "jars-staging"
+    if (Test-Path $StagingDir) { Remove-Item -Recurse -Force $StagingDir }
+    New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
     foreach ($svc in $Services) {
         $assetName = "$($svc.Name).jar"
         $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-        if (-not $asset) {
-            throw "Missing release asset: $assetName in release '$($release.tag_name)'"
-        }
-        $dest = Join-Path $JarDir $assetName
-        $tmpDest = "$dest.tmp"
+        $stageDest = Join-Path $StagingDir $assetName
         Write-Info "Downloading $assetName ($([math]::Round($asset.size / 1MB, 1)) MB)..."
         $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream" }
         if ($env:GITHUB_TOKEN) {
             $dlHeaders["Authorization"] = "Bearer $($env:GITHUB_TOKEN)"
         }
-        Invoke-WebRequest -Uri $asset.url -Headers $dlHeaders -OutFile $tmpDest
-        Move-Item -Force $tmpDest $dest
+        Invoke-WebRequest -Uri $asset.url -Headers $dlHeaders -OutFile $stageDest
     }
 
     $sumAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
     if ($sumAsset) {
-        $sumFile = Join-Path $JarDir "SHA256SUMS.txt"
+        $sumFile = Join-Path $StagingDir "SHA256SUMS.txt"
         $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream" }
         if ($env:GITHUB_TOKEN) { $dlHeaders["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
         Invoke-WebRequest -Uri $sumAsset.url -Headers $dlHeaders -OutFile $sumFile
     }
-    Verify-JarIntegrity
+    Verify-JarIntegrity -TargetDir $StagingDir
+
+    if (-not $StageOnly) {
+        Promote-StagedJars
+    }
 }
 
 function Build-LocalJars {
@@ -807,8 +844,8 @@ switch ($Action) {
     "start"     { Start-AllServices }
     "stop"      { Stop-AllServices }
     "restart"   { $ForceKillPorts = $true; Stop-AllServices; Start-AllServices }
-    "refresh"   { $ForceKillPorts = $true; Download-JarsFromGitHub; Stop-AllServices; Start-AllServices }
-    "deploy"    { $ForceKillPorts = $true; Download-JarsFromGitHub; Stop-AllServices; Start-AllServices }
+    "refresh"   { $ForceKillPorts = $true; Download-JarsFromGitHub -StageOnly; Stop-AllServices; Promote-StagedJars; Start-AllServices }
+    "deploy"    { $ForceKillPorts = $true; Download-JarsFromGitHub -StageOnly; Stop-AllServices; Promote-StagedJars; Start-AllServices }
     "status"    { Show-Status }
     "logs"      { Show-Logs }
 }

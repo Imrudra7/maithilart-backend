@@ -319,9 +319,26 @@ download_jars() {
     api_url="https://api.github.com/repos/$repo/releases/tags/$tag"
   fi
 
-  log_info "Fetching release metadata from $api_url..."
-  local json
-  json="$(curl -fsSL "${auth_header[@]}" -H "User-Agent: MaithilArt-Deployer" "$api_url")"
+  local json="" missing=0
+  for try in 1 2 3 4; do
+    log_info "Fetching release metadata from $api_url..."
+    json="$(curl -fsSL "${auth_header[@]}" -H "User-Agent: MaithilArt-Deployer" "$api_url")"
+    missing=0
+    for entry in "${SERVICES[@]}"; do
+      IFS=':' read -r name _port _phase _heap <<< "$entry"
+      local check_url
+      check_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='${name}.jar'),''))")"
+      if [[ -z "$check_url" ]]; then
+        missing=1
+        break
+      fi
+    done
+    (( missing == 0 )) && break
+    if (( try < 4 )); then
+      log_warn "Release assets still uploading; retrying in 10s ($try/4)..."
+      sleep 10
+    fi
+  done
 
   for entry in "${SERVICES[@]}"; do
     IFS=':' read -r name _port _phase _heap <<< "$entry"
