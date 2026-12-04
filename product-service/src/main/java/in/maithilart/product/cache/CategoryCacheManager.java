@@ -2,9 +2,12 @@ package in.maithilart.product.cache;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -19,6 +22,9 @@ public class CategoryCacheManager {
 	private static final Duration CATEGORY_CACHE_TTL = Duration.ofMinutes(MaithilConstants.CacheConstants.TTL_MINUTES);
 
 	private final MaithilCacheManager cacheManager;
+
+	@Autowired(required = false)
+	private RedisTemplate<String, Object> redisTemplate;
 
 	public CategoryCacheManager(MaithilCacheManager cacheManager) {
 		this.cacheManager = cacheManager;
@@ -96,6 +102,27 @@ public class CategoryCacheManager {
 		evict(merchantId);
 
 		cacheManager.delete(getCategoryIdKey(null));
+	}
+
+	/**
+	 * Invalidates cached flat/tree category lists affected by a category change.
+	 */
+	public void evictAllLists(UUID merchantId) {
+		evict((UUID) null);
+		if (merchantId != null) {
+			evict(merchantId);
+			return;
+		}
+		if (redisTemplate != null) {
+			try {
+				Set<String> keys = redisTemplate.keys(MaithilConstants.CacheConstants.CATEGORY + "*");
+				if (keys != null && !keys.isEmpty()) {
+					redisTemplate.delete(keys);
+				}
+			} catch (Exception ignored) {
+				// Fallback to global eviction already done above
+			}
+		}
 	}
 
 	private String getCategoryIdKey(UUID id) {

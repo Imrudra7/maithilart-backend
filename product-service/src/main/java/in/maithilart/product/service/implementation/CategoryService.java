@@ -65,6 +65,7 @@ public class CategoryService implements ICategoryService {
         CategoryResponse response =  mapToResponse(saved);
         
         categoryCacheManager.put(response);
+        categoryCacheManager.evictAllLists(saved.getMerchantId());
         return response;
     }
 
@@ -99,7 +100,9 @@ public class CategoryService implements ICategoryService {
 
 	    return categoryCacheManager.getOrLoadFlat(
 	            merchantId,
-	            () -> categoryRepository.findAllByMerchantId(merchantId)
+	            () -> (merchantId == null
+	                    ? categoryRepository.findAll()
+	                    : categoryRepository.findAllByMerchantId(merchantId))
 	                    .stream()
 	                    .map(this::mapToResponse)
 	                    .toList()
