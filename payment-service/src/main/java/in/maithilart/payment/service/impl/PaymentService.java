@@ -144,7 +144,8 @@ public class PaymentService implements IPaymentService {
 			payment.setProviderOrderId(razorpayOrder.get("id"));
 
 		} catch (RazorpayException e) {
-
+			log.error("Razorpay order creation failed for orderId={} amount={}: {}",
+					order.getOrderId(), order.getToPay(), e.getMessage(), e);
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_PROVIDER_ERROR);
 		}
 
@@ -220,7 +221,8 @@ public class PaymentService implements IPaymentService {
 			return response;
 
 		} catch (Exception e) {
-
+			log.error("UPI gateway order creation failed for orderId={} amount={}: {}",
+					order.getOrderId(), order.getToPay(), e.getMessage(), e);
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_PROVIDER_ERROR);
 		}
 	}
@@ -495,6 +497,8 @@ public class PaymentService implements IPaymentService {
 			throw ex;
 
 		} catch (Exception ex) {
+			log.error("Gateway webhook processing failed for eventId={} eventType={}: {}",
+					eventId, eventType, ex.getMessage(), ex);
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, "Gateway webhook processing failed");
 		}
 	}
