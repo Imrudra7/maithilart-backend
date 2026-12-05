@@ -68,6 +68,43 @@ public class OrderEventBridge {
         }
     }
 
+    public void publishOrderStatusUpdated(OrderResponse orderResponse, Order order, Map<String, Object> extraMetadata) {
+        if (eventPublisher == null || orderResponse == null || orderResponse.getOrderId() == null) {
+            return;
+        }
+        try {
+            String orderId = orderResponse.getOrderId().toString();
+            String status = order != null && order.getStatus() != null
+                    ? order.getStatus()
+                    : orderResponse.getStatus();
+            Map<String, Object> metadata = new HashMap<>();
+            if (extraMetadata != null) {
+                metadata.putAll(extraMetadata);
+            }
+            metadata.put("IDEMPOTENCY-VALUE", status + "-" + Instant.now().toEpochMilli());
+            metadata.put("correlationId", orderId);
+            if (order != null && order.getUserId() != null) {
+                metadata.put("userId", order.getUserId().toString());
+            }
+
+            MaithilEventMessage msg = new MaithilEventMessage();
+            msg.setEventId(UUID.randomUUID().toString());
+            msg.setEventType(MaithilConstants.ORDER_STATUS_UPDATED_EVENT);
+            msg.setEntityType(MaithilConstants.ENTITY_ORDER);
+            msg.setEntityId(orderId);
+            msg.setOccurredAt(Instant.now());
+            msg.setPublisher(microserviceNameProvider.getMicroservicename());
+            msg.setPayload(orderResponse);
+            msg.setMetadata(metadata);
+            msg.setStatus(MaithilConstants.PENDING_DISPATCH);
+            msg.setCorrelationId(orderId);
+            eventPublisher.publish(msg);
+        } catch (Exception ex) {
+            log.warn("Failed publishing ORDER_STATUS_UPDATED for orderId={}: {}",
+                    orderResponse.getOrderId(), ex.getMessage());
+        }
+    }
+
     public void publishOrderCancelled(Order order, String reason) {
         if (eventPublisher == null || order == null || order.getId() == null) {
             return;

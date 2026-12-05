@@ -634,19 +634,17 @@ public class OrderService implements IOrderService {
 		return responses;
 	}
 
-	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_STATUS_UPDATED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
 	@Transactional
 	@Override
 	public OrderResponse updateOrderStatus(UUID orderId, String status) throws Exception {
 		return updateOrderStatus(orderId, status, null);
 	}
 
-	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_STATUS_UPDATED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
 	@Transactional
 	@Override
 	public OrderResponse updateOrderStatus(UUID orderId, String status, String paymentStatus) throws Exception {
 
-		Order order = orderRepository.findById(orderId).orElseThrow(
+		Order order = orderRepository.findLockedById(orderId).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
 
 		if (status == null || status.isBlank()) {
@@ -657,16 +655,27 @@ public class OrderService implements IOrderService {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.INVALID_ORDER_STATUS_MESSAGE);
 		}
 
+		boolean statusChanged = !Objects.equals(order.getStatus(), status);
+		boolean paymentChanged = paymentStatus != null && !paymentStatus.isBlank()
+				&& !Objects.equals(order.getPaymentStatus(), paymentStatus);
+
+		if (!statusChanged && !paymentChanged) {
+			return getOrder(orderId, order.getUserId().toString());
+		}
+
 		order.setStatus(status);
-		if (paymentStatus != null && !paymentStatus.isBlank()) {
+		if (paymentChanged) {
 			order.setPaymentStatus(paymentStatus);
 		}
 
 		Order saved = orderRepository.save(order);
+		OrderResponse updatedResponse = getOrder(orderId, saved.getUserId().toString());
 
-		addMetadataIfAvailable(saved);
+		if (statusChanged) {
+			orderEventBridge.publishOrderStatusUpdated(updatedResponse, saved, buildPrincipalMetadata());
+		}
 
-		return getOrder(orderId, order.getUserId().toString());
+		return updatedResponse;
 	}
 
 	@Override
@@ -743,6 +752,13 @@ public class OrderService implements IOrderService {
 	}
 	private void addMetadataIfAvailable(Object anyInput) {
 
+	    if (anyInput instanceof Order order) {
+	    	eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", order.getStatus());
+	    	if (order.getUserId() != null) {
+	    		eventMetadataProvider.getEventMetadata().put("userId", order.getUserId().toString());
+	    	}
+	    }
+
 	    MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 
 	    if (principal == null) {
@@ -762,16 +778,6 @@ public class OrderService implements IOrderService {
 	    if (principal.getUserId() != null && !principal.getUserId().isBlank()) {
 	        eventMetadataProvider.getEventMetadata()
 	                .put("userId", principal.getUserId());
-	    }
-
-	    if(null != anyInput) {
-	    	if (anyInput instanceof Order) {
-	    		Order order = (Order) anyInput;
-	    		eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", order.getStatus());
-	    		if (order.getUserId() != null) {
-	    			eventMetadataProvider.getEventMetadata().put("userId", order.getUserId().toString());
-	    		}
-	    	}
 	    }
 	}
 

@@ -356,7 +356,7 @@ public class PaymentService implements IPaymentService {
 		}
 
 		if (isPaymentFailedWebhook(request)) {
-			PaymentTransaction payment = paymentTransactionRepository.findByProviderOrderId(providerOrderId)
+			PaymentTransaction payment = paymentTransactionRepository.findLockedByProviderOrderId(providerOrderId)
 					.orElseThrow(() -> new MaithilException(MaithilConstants.FAILED_STATUS,
 							MaithilConstants.PAYMENT_NOT_FOUND));
 			if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())
@@ -378,7 +378,7 @@ public class PaymentService implements IPaymentService {
 			return;
 		}
 
-		PaymentTransaction payment = paymentTransactionRepository.findByProviderOrderId(providerOrderId).orElseThrow(
+		PaymentTransaction payment = paymentTransactionRepository.findLockedByProviderOrderId(providerOrderId).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_NOT_FOUND));
 
 		// Idempotency
@@ -444,8 +444,8 @@ public class PaymentService implements IPaymentService {
 
 			BigDecimal amount = new BigDecimal(amountNode.asText());
 
-			// 6. Find our payment transaction
-			PaymentTransaction payment = paymentTransactionRepository.findByProviderOrderId(gatewayOrderId).orElseThrow(
+			// 6. Find our payment transaction (row-locked to serialize concurrent webhooks)
+			PaymentTransaction payment = paymentTransactionRepository.findLockedByProviderOrderId(gatewayOrderId).orElseThrow(
 					() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_NOT_FOUND));
 
 			// 7. Validate amount and currency
@@ -559,15 +559,15 @@ public class PaymentService implements IPaymentService {
 		}
 	}
 
-	@PublishMaithilEvent(eventType = MaithilConstants.PAYMENT_SUCCESS, entityType = MaithilConstants.ENTITY_PAYMENT, entityIdField = "paymentId", correlationIdField = "orderId")
 	@Override
 	public PaymentResponse verifyPayment(VerifyPaymentRequest request) {
 
-		PaymentTransaction payment = paymentTransactionRepository.findById(request.getPaymentId()).orElseThrow(
+		PaymentTransaction payment = paymentTransactionRepository.findLockedByPaymentId(request.getPaymentId()).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_NOT_FOUND));
 
 		validatePaymentOwner(payment);
 
+		// Already verified (e.g. webhook completed before browser verify arrived): return 200 without republishing event
 		if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())) {
 			return map(payment);
 		}
@@ -576,7 +576,10 @@ public class PaymentService implements IPaymentService {
 		verifyRazorpaySignature(request.getProviderOrderId(), request.getProviderPaymentId(),
 				request.getProviderSignature());
 
-		return processSuccessfulPayment(payment, request.getProviderPaymentId(), request.getProviderSignature());
+		PaymentResponse response = processSuccessfulPayment(payment, request.getProviderPaymentId(),
+				request.getProviderSignature());
+		paymentEventBridge.publishPaymentSuccess(response);
+		return response;
 	}
 
 	private void validatePaymentOwner(PaymentTransaction payment) {

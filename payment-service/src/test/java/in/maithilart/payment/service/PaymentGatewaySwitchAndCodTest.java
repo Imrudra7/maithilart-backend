@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +30,7 @@ import in.maithilart.payment.client.OrderClient;
 import in.maithilart.payment.client.dto.OrderResponse;
 import in.maithilart.payment.dto.CreatePaymentRequest;
 import in.maithilart.payment.dto.PaymentResponse;
+import in.maithilart.payment.dto.VerifyPaymentRequest;
 import in.maithilart.payment.entity.PaymentTransaction;
 import in.maithilart.payment.repository.PaymentTransactionRepository;
 import in.maithilart.payment.service.impl.PaymentService;
@@ -43,6 +45,7 @@ class PaymentGatewaySwitchAndCodTest {
     private OrderClient orderClient;
     private CartClient cartClient;
     private UpiGatewayService upiGatewayService;
+    private PaymentEventBridge paymentEventBridge;
     private PaymentService paymentService;
 
     private UUID userId;
@@ -55,8 +58,16 @@ class PaymentGatewaySwitchAndCodTest {
         orderClient = mock(OrderClient.class);
         cartClient = mock(CartClient.class);
         upiGatewayService = mock(UpiGatewayService.class);
+        paymentEventBridge = mock(PaymentEventBridge.class);
         RazorpayKeyProvider keyProvider = mock(RazorpayKeyProvider.class);
         when(keyProvider.getRazorpayKey()).thenReturn("rzp_test_key");
+
+        CurrentUserProvider currentUserProvider = mock(CurrentUserProvider.class);
+        userId = UUID.randomUUID();
+        orderId = UUID.randomUUID();
+        principal = mock(MaithilPrincipal.class);
+        when(principal.getUserId()).thenReturn(userId.toString());
+        when(currentUserProvider.getCurrentUser()).thenReturn(principal);
 
         paymentService = new PaymentService(
                 paymentTransactionRepository,
@@ -65,15 +76,10 @@ class PaymentGatewaySwitchAndCodTest {
                 mock(RazorpayClient.class),
                 keyProvider,
                 mock(PaymentEventMetadataProvider.class),
-                mock(CurrentUserProvider.class),
+                currentUserProvider,
                 new ObjectMapper(),
                 upiGatewayService,
-                mock(PaymentEventBridge.class));
-
-        userId = UUID.randomUUID();
-        orderId = UUID.randomUUID();
-        principal = mock(MaithilPrincipal.class);
-        when(principal.getUserId()).thenReturn(userId.toString());
+                paymentEventBridge);
     }
 
     @Test
@@ -137,5 +143,32 @@ class PaymentGatewaySwitchAndCodTest {
         assertEquals("COD_CONFIRMED", response.getStatus());
         verify(orderClient).updateOrderStatus(orderId, String.valueOf(MaithilConstants.ORDER_CONFIRMED), "COD_PENDING");
         verify(cartClient).clearCart(userId.toString());
+    }
+
+    @Test
+    void verifyPaymentIsIdempotentWhenWebhookAlreadyConfirmed() {
+        UUID paymentId = UUID.randomUUID();
+        PaymentTransaction alreadyPaid = new PaymentTransaction();
+        alreadyPaid.setPaymentId(paymentId);
+        alreadyPaid.setOrderId(orderId);
+        alreadyPaid.setUserId(userId);
+        alreadyPaid.setPaymentProvider(MaithilConstants.RAZORPAY);
+        alreadyPaid.setStatus(MaithilConstants.PAYMENT_SUCCESS);
+        alreadyPaid.setProviderOrderId("order_rzp_done");
+        alreadyPaid.setProviderPaymentId("pay_rzp_done");
+
+        when(paymentTransactionRepository.findLockedByPaymentId(paymentId)).thenReturn(Optional.of(alreadyPaid));
+
+        VerifyPaymentRequest req = new VerifyPaymentRequest();
+        req.setPaymentId(paymentId);
+        req.setProviderOrderId("order_rzp_done");
+        req.setProviderPaymentId("pay_rzp_done");
+        req.setProviderSignature("sig");
+
+        PaymentResponse res = paymentService.verifyPayment(req);
+
+        assertEquals(MaithilConstants.PAYMENT_SUCCESS, res.getStatus());
+        verify(paymentEventBridge, never()).publishPaymentSuccess(any());
+        verify(orderClient, never()).updateOrderStatus(any(), any(), any());
     }
 }

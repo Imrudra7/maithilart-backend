@@ -5,6 +5,11 @@ import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 import in.maithilart.payment.entity.PaymentTransaction;
 
@@ -19,6 +24,14 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 	Optional<PaymentTransaction> findByProviderPaymentId(String gatewayPaymentId);
 
 	Optional<PaymentTransaction> findByProviderOrderId(String providerOrderId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT p FROM PaymentTransaction p WHERE p.providerOrderId = :providerOrderId")
+	Optional<PaymentTransaction> findLockedByProviderOrderId(@Param("providerOrderId") String providerOrderId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT p FROM PaymentTransaction p WHERE p.paymentId = :paymentId")
+	Optional<PaymentTransaction> findLockedByPaymentId(@Param("paymentId") UUID paymentId);
 
 	long countByStatus(String status);
 }

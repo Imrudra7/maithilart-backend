@@ -198,6 +198,32 @@ class CheckoutOrderReuseTest {
         verify(orderEventBridge, never()).publishOrderCreated(any(), any(), any());
     }
 
+    @Test
+    void updateOrderStatusIsIdempotentAndSkipsDuplicateEventWhenUnchanged() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        Order confirmed = new Order();
+        confirmed.setId(orderId);
+        confirmed.setUserId(userId);
+        confirmed.setStatus(String.valueOf(MaithilConstants.ORDER_CONFIRMED));
+        confirmed.setPaymentStatus(MaithilConstants.PAYMENT_SUCCESS);
+        confirmed.setSubtotalAmount(new BigDecimal("500"));
+        confirmed.setTotalAmount(new BigDecimal("500"));
+
+        when(orderRepository.findLockedById(orderId)).thenReturn(Optional.of(confirmed));
+        when(orderRepository.findByIdAndUserId(orderId, userId)).thenReturn(Optional.of(confirmed));
+        when(orderAddressRepository.findByOrderId(orderId)).thenReturn(Optional.of(buildAddress(orderId)));
+        when(orderItemRepository.findByOrderId(orderId)).thenReturn(List.of());
+
+        OrderResponse res = orderService.updateOrderStatus(
+                orderId,
+                String.valueOf(MaithilConstants.ORDER_CONFIRMED),
+                MaithilConstants.PAYMENT_SUCCESS);
+
+        assertEquals(String.valueOf(MaithilConstants.ORDER_CONFIRMED), res.getStatus());
+        verify(orderRepository, never()).save(any());
+        verify(orderEventBridge, never()).publishOrderStatusUpdated(any(), any(), any());
+    }
+
     private CartResponse buildCart(UUID vid, int qty, BigDecimal total) {
         CartItemResponse item = new CartItemResponse();
         item.setProductId(productId);

@@ -5,8 +5,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import in.maithilart.order.entity.Order;
+import jakarta.persistence.LockModeType;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
@@ -24,5 +28,9 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     Boolean existsByIdAndUserId(UUID orderId, UUID userId);
 
 	Optional<Order> findById(UUID orderId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT o FROM Order o WHERE o.id = :orderId")
+	Optional<Order> findLockedById(@Param("orderId") UUID orderId);
 
 }
