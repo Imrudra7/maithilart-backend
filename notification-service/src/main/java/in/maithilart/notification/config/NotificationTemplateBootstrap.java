@@ -59,7 +59,7 @@ public class NotificationTemplateBootstrap {
         seedUserProfileUpdated();
         seedNewsletterSubscribed();
         seedCartAbandoned();
-        seedOrderCreated();
+        deactivateTemplates(MaithilConstants.ORDER_CREATED_EVENT);
         seedOrderConfirmed();
         seedOrderProcessing();
         seedPaymentSuccess();
@@ -116,6 +116,16 @@ public class NotificationTemplateBootstrap {
                 "Your collector account is ready. Discover handpicked Madhubani paintings & Bihar craft.",
                 "{{shopUrl}}"
         );
+    }
+
+    private void deactivateTemplates(String templateKey) {
+        var active = templateRepo.findByTemplateKeyAndActive(templateKey, Boolean.TRUE);
+        if (active == null || active.isEmpty()) {
+            return;
+        }
+        active.forEach(t -> t.setActive(Boolean.FALSE));
+        templateRepo.saveAll(active);
+        log.info("Deactivated {} {} notification templates so unpaid checkouts stay silent.", active.size(), templateKey);
     }
 
     private void seedOrderCreated() {

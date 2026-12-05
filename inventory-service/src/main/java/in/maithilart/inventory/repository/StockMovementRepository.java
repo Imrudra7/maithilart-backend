@@ -8,4 +8,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import in.maithilart.inventory.entity.StockMovement;
 
 public interface StockMovementRepository extends JpaRepository<StockMovement, UUID>, JpaSpecificationExecutor<StockMovement> {
+
+    boolean existsByOrderIdAndMovementType(UUID orderId, String movementType);
 }

@@ -57,6 +57,19 @@ public class PaymentController {
 	}
 
 	/**
+	 * User confirms Cash on Delivery for an existing pending order.
+	 */
+	@Idempotent(ttlMinutes = 30)
+	@PostMapping("/cod")
+	public ResponseEntity<MaithilResponse<PaymentResponse>> createCodPayment(@RequestBody CreatePaymentRequest request) {
+		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
+		PaymentResponse response = paymentService.createCodPayment(principal.getUserId(), request);
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.PAYMENT_CREATED,
+				MaithilConstants.PAYMENT_CREATED_MESSAGE, response));
+	}
+
+	/**
 	 * Get payment by paymentId.
 	 */
 	@GetMapping("/{paymentId}")

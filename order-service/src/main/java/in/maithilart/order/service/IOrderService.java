@@ -20,6 +20,10 @@ public interface IOrderService {
 
 	OrderResponse updateOrderStatus(UUID orderId, String status)throws Exception;
 
+	OrderResponse updateOrderStatus(UUID orderId, String status, String paymentStatus)throws Exception;
+
+	OrderResponse getActivePendingOrder(String userId);
+
 	OrderResponse placeOrder(String userId, PlaceOrderRequest request) throws Exception;
 
 	OrderResponse getInternalOrder(UUID orderId);

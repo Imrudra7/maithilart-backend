@@ -19,6 +19,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     List<Order> findByUserIdAndStatusOrderByCreatedAtDesc(UUID userId, String status);
 
+    List<Order> findByUserIdAndStatusInOrderByCreatedAtDesc(UUID userId, List<String> statuses);
+
     Boolean existsByIdAndUserId(UUID orderId, UUID userId);
 
 	Optional<Order> findById(UUID orderId);

@@ -1,5 +1,7 @@
 package in.maithilart.order.dto;
 
+import java.util.UUID;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
@@ -31,6 +33,8 @@ public class PlaceOrderRequest {
     @NotBlank(message = "Postal code is required")
     @Pattern(regexp = "^\\d{6}$", message = "Postal code must be a valid 6-digit pincode")
     private String postalCode;
+
+    private UUID pendingOrderId;
 
     public String getFullName() {
         return fullName;
@@ -102,6 +106,14 @@ public class PlaceOrderRequest {
 
     public void setPostalCode(String postalCode) {
         this.postalCode = postalCode;
+    }
+
+    public UUID getPendingOrderId() {
+        return pendingOrderId;
+    }
+
+    public void setPendingOrderId(UUID pendingOrderId) {
+        this.pendingOrderId = pendingOrderId;
     }
 
 }

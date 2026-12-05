@@ -41,7 +41,9 @@ public class CancelUnpaidPendingOrdersJob implements MaithilBatchJob {
         Instant cutoff = Instant.now().minus(cutoffMinutes, ChronoUnit.MINUTES);
 
         List<Order> candidates = orderRepository.findAll().stream()
-                .filter(o -> MaithilConstants.PAYMENT_PENDING.equalsIgnoreCase(o.getPaymentStatus()))
+                .filter(o -> MaithilConstants.PAYMENT_PENDING.equalsIgnoreCase(o.getPaymentStatus())
+                        || MaithilConstants.PAYMENT_FAILED.equalsIgnoreCase(o.getPaymentStatus())
+                        || MaithilConstants.ORDER_PAYMENT_FAILED.equalsIgnoreCase(o.getPaymentStatus()))
                 .filter(o -> MaithilConstants.ORDER_CREATED.equals(o.getStatus())
                         || MaithilConstants.ORDER_PAYMENT_PENDING.equals(o.getStatus()))
                 .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().isBefore(cutoff))

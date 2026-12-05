@@ -108,6 +108,11 @@ class TemplateEngineAndResolverTest {
                 Map.of("status", "OUT_FOR_DELIVERY"));
         assertEquals(1, ofd.size());
         assertEquals(MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT, ofd.get(0).getTemplateKey());
+
+        List<NotificationTemplate> suppressedOrderCreated = resolver.resolveTemplates(
+                MaithilConstants.ORDER_CREATED_EVENT,
+                Map.of("status", MaithilConstants.ORDER_PAYMENT_PENDING));
+        assertEquals(0, suppressedOrderCreated.size());
     }
 
     @Test

@@ -65,6 +65,10 @@ public class InventoryWatcher {
     private void process(DeliveryRecord delivery) {
         switch (delivery.getEventType()) {
             case MaithilConstants.PAYMENT_SUCCESS -> handlePaymentSuccess(delivery);
+            case MaithilConstants.PAYMENT_FAILED -> {
+                // Keep reservation during the 30m checkout window so user can retry or switch gateway;
+                // ReleaseExpiredStockReservationsJob and CancelUnpaidPendingOrdersJob reclaim stale holds.
+            }
             case MaithilConstants.PRODUCT_CREATED -> handleProductCreated(delivery);
             case MaithilConstants.PRODUCT_UPDATED -> handleProductUpdated(delivery);
             case MaithilConstants.PRODUCT_DELETED -> handleProductDeleted(delivery);

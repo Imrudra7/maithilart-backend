@@ -52,6 +52,15 @@ public class OrderController {
 				MaithilConstants.ORDER_CREATED_MESSAGE, response));
 	}
 
+	@GetMapping("/pending-checkout")
+	public ResponseEntity<MaithilResponse<OrderResponse>> getActivePendingOrder() {
+		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
+		OrderResponse response = orderService.getActivePendingOrder(principal.getUserId());
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.ORDER_FETCHED_EVENT,
+				MaithilConstants.ORDER_FETCHED_MESSAGE, response));
+	}
+
 	/**
 	 * Get My Orders
 	 */
@@ -144,9 +153,10 @@ public class OrderController {
 
 	@PutMapping("/internal/{orderId}/status")
 	public ResponseEntity<MaithilResponse<OrderResponse>> updateInternalStatus(@PathVariable UUID orderId,
-			@RequestParam String status) throws Exception {
+			@RequestParam String status,
+			@RequestParam(required = false) String paymentStatus) throws Exception {
 
-		OrderResponse response = orderService.updateOrderStatus(orderId, status);
+		OrderResponse response = orderService.updateOrderStatus(orderId, status, paymentStatus);
 
 		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.ORDER_UPDATED,
 				MaithilConstants.ORDER_UPDATED_MESSAGE, response));

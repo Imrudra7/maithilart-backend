@@ -9,6 +9,8 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 
 import javax.crypto.Mac;
@@ -47,6 +49,8 @@ import in.maithilart.payment.util.RazorpayKeyProvider;
 @Service
 @Transactional
 public class PaymentService implements IPaymentService {
+
+	private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 	
 	@Value("${upi.gateway.webhook.live-secret}")
 	private String gatewayLiveWebhookSecret;
@@ -94,50 +98,36 @@ public class PaymentService implements IPaymentService {
 	@Override
 	public PaymentResponse createPayment(String userId, CreatePaymentRequest request) {
 
-		// 1. Order Fetch
-		OrderResponse order = orderClient.getOrder(request.getOrderId()).getData();
+		// 1. Order Fetch & Eligibility Check
+		OrderResponse order = fetchPayableOrder(request.getOrderId());
 
-		if (order == null) {
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND);
+		// 2. Load or initialize canonical transaction for this order
+		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), userId);
+
+		// 3. Reuse existing live Razorpay order only if still pending on Razorpay
+		if (payment.getPaymentId() != null
+				&& MaithilConstants.PAYMENT_PENDING.equals(payment.getStatus())
+				&& MaithilConstants.RAZORPAY.equalsIgnoreCase(payment.getPaymentProvider())
+				&& payment.getProviderOrderId() != null
+				&& !payment.getProviderOrderId().isBlank()) {
+			return map(payment);
 		}
 
-		// 2. Already Paid?
-		PaymentTransaction existing = paymentTransactionRepository.findByOrderId(order.getOrderId()).orElse(null);
-
-		if (existing != null && MaithilConstants.PAYMENT_SUCCESS.equals(existing.getStatus())) {
-
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_PAID_MESSAGE);
+		if (payment.getPaymentId() == null) {
+			payment.setPaymentId(UUID.randomUUID());
+			payment.setUserId(UUID.fromString(userId));
+			payment.setOrderId(order.getOrderId());
 		}
-
-		// 3. Existing Pending Payment
-		if (existing != null && MaithilConstants.PAYMENT_PENDING.equals(existing.getStatus())) {
-
-			return map(existing);
-		}
-
-		// 4. Create Payment Transaction
-		PaymentTransaction payment = new PaymentTransaction();
-
-		payment.setPaymentId(UUID.randomUUID());
-
-		payment.setUserId(UUID.fromString(userId));
-
-		payment.setOrderId(order.getOrderId());
 
 		payment.setAmount(order.getToPay());
-
 		payment.setCurrency(MaithilConstants.INR);
-
 		payment.setPaymentProvider(MaithilConstants.RAZORPAY);
-
 		payment.setStatus(MaithilConstants.PAYMENT_PENDING);
-
 		payment.setPaymentMethod("RAZORPAY");
-
+		payment.setProviderPaymentId(null);
+		payment.setProviderSignature(null);
+		payment.setFailureReason(null);
 		payment.setIdempotencyKey(UUID.randomUUID().toString());
-
-		// Razorpay integration ke baad
-		// payment.setGatewayOrderId(...);
 
 		try {
 
@@ -167,43 +157,29 @@ public class PaymentService implements IPaymentService {
 	@Override
 	public PaymentResponse createPaymentUPIGateWay(MaithilPrincipal principal, CreatePaymentRequest request) {
 
-		// 1. Fetch order
-		OrderResponse order = orderClient.getOrder(request.getOrderId()).getData();
+		// 1. Fetch payable order
+		OrderResponse order = fetchPayableOrder(request.getOrderId());
 
-		if (order == null) {
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND);
+		// 2. Load or initialize canonical transaction for this order (supports gateway switching / UPI retry)
+		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), principal.getUserId());
+
+		if (payment.getPaymentId() == null) {
+			payment.setPaymentId(UUID.randomUUID());
+			payment.setUserId(UUID.fromString(principal.getUserId()));
+			payment.setOrderId(order.getOrderId());
 		}
 
-		// 2. Check existing payment
-		PaymentTransaction existing = paymentTransactionRepository.findByOrderId(order.getOrderId()).orElse(null);
-
-		if (existing != null && MaithilConstants.PAYMENT_SUCCESS.equals(existing.getStatus())) {
-
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_PAID_MESSAGE);
-		}
-
-		if (existing != null && MaithilConstants.PAYMENT_PENDING.equals(existing.getStatus())) {
-
-			return map(existing);
-		}
-
-		// 3. Create local payment transaction
-		PaymentTransaction payment = new PaymentTransaction();
-
-		payment.setPaymentId(UUID.randomUUID());
-		payment.setUserId(UUID.fromString(principal.getUserId()));
-		payment.setOrderId(order.getOrderId());
 		payment.setAmount(order.getToPay());
 		payment.setCurrency(MaithilConstants.INR);
-
-		// Use your own gateway provider constant here
 		payment.setPaymentProvider("UPI_GATEWAY");
-
 		payment.setStatus(MaithilConstants.PAYMENT_PENDING);
 		payment.setPaymentMethod("UPI");
+		payment.setProviderPaymentId(null);
+		payment.setProviderSignature(null);
+		payment.setFailureReason(null);
 		payment.setIdempotencyKey(UUID.randomUUID().toString());
 
-		// 4. Create order on Laravel UPI Gateway
+		// 3. Create fresh order on UPI Gateway so a fresh paymentUrl is always returned
 		try {
 
 			Map<String, Object> gatewayResponse = upiGatewayService.createOrder(payment.getOrderId().toString(),
@@ -214,14 +190,12 @@ public class PaymentService implements IPaymentService {
 				throw new RuntimeException("Gateway order creation failed");
 			}
 
-			// Extract data from gateway response
 			Map<String, Object> data = (Map<String, Object>) gatewayResponse.get("data");
 
 			if (data == null || data.get("order_id") == null) {
 				throw new RuntimeException("Gateway order ID missing");
 			}
 
-			// IMPORTANT: This ID will be used to find payment during webhook.
 			payment.setProviderOrderId(String.valueOf(data.get("order_id")));
 			
 			UPIPaymentResponse upiPaymentResponse = new UPIPaymentResponse();
@@ -230,16 +204,16 @@ public class PaymentService implements IPaymentService {
 			upiPaymentResponse.setClientOrderId(String.valueOf(data.get("client_order_id")));
 			upiPaymentResponse.setAmount(
 				    new BigDecimal(data.get("amount").toString())
-				);			upiPaymentResponse.setCurrency(String.valueOf(data.get("currency")));
+				);
+			upiPaymentResponse.setCurrency(String.valueOf(data.get("currency")));
 			upiPaymentResponse.setStatus(String.valueOf(data.get("status")));
 			upiPaymentResponse.setPaymentUrl(String.valueOf(data.get("payment_url")));
 			upiPaymentResponse.setUpiIntent(String.valueOf(data.get("upi_intent")));
 			upiPaymentResponse.setExpiresAt(OffsetDateTime.parse((CharSequence) data.get("expires_at")));
 			
-			// Save local transaction
 			payment = paymentTransactionRepository.save(payment);
 
-			PaymentResponse response =  map(payment);
+			PaymentResponse response = map(payment);
 			
 			response.setUpiPaymentResponse(upiPaymentResponse);
 			
@@ -249,6 +223,67 @@ public class PaymentService implements IPaymentService {
 
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_PROVIDER_ERROR);
 		}
+	}
+
+	@Override
+	public PaymentResponse createCodPayment(String userId, CreatePaymentRequest request) {
+		OrderResponse order = fetchPayableOrder(request.getOrderId());
+		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), userId);
+
+		if (payment.getPaymentId() == null) {
+			payment.setPaymentId(UUID.randomUUID());
+			payment.setUserId(UUID.fromString(userId));
+			payment.setOrderId(order.getOrderId());
+		}
+
+		payment.setAmount(order.getToPay());
+		payment.setCurrency(MaithilConstants.INR);
+		payment.setPaymentProvider("COD");
+		payment.setPaymentMethod("COD");
+		payment.setStatus("COD_CONFIRMED");
+		payment.setProviderOrderId("COD-" + order.getOrderId().toString().substring(0, 8).toUpperCase());
+		payment.setProviderPaymentId(null);
+		payment.setProviderSignature(null);
+		payment.setFailureReason(null);
+		payment.setIdempotencyKey(UUID.randomUUID().toString());
+
+		payment = paymentTransactionRepository.save(payment);
+
+		orderClient.updateOrderStatus(order.getOrderId(), String.valueOf(MaithilConstants.ORDER_CONFIRMED), "COD_PENDING");
+
+		try {
+			cartClient.clearCart(userId);
+		} catch (Exception ex) {
+			log.warn("Failed clearing cart after COD confirmation for userId={}: {}", userId, ex.getMessage());
+		}
+
+		return map(payment);
+	}
+
+	private OrderResponse fetchPayableOrder(UUID orderId) {
+		OrderResponse order = orderClient.getOrder(orderId).getData();
+		if (order == null) {
+			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND);
+		}
+		if (MaithilConstants.ORDER_CANCELLED.equalsIgnoreCase(order.getStatus())) {
+			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_CANCELLED_MESSAGE);
+		}
+		return order;
+	}
+
+	private PaymentTransaction resolveReusableTransaction(UUID orderId, String userId) {
+		PaymentTransaction existing = paymentTransactionRepository.findByOrderId(orderId).orElse(null);
+		if (existing == null) {
+			return new PaymentTransaction();
+		}
+		if (existing.getUserId() != null && !existing.getUserId().equals(UUID.fromString(userId))) {
+			throw new MaithilException(MaithilConstants.UNAUTHORIZED, "Invalid payment owner");
+		}
+		if (MaithilConstants.PAYMENT_SUCCESS.equals(existing.getStatus())
+				|| "COD_CONFIRMED".equalsIgnoreCase(existing.getStatus())) {
+			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_PAID_MESSAGE);
+		}
+		return existing;
 	}
 
 	private PaymentResponse map(PaymentTransaction payment) {
@@ -658,7 +693,10 @@ public class PaymentService implements IPaymentService {
 		payment.setIdempotencyKey(UUID.randomUUID().toString());
 		paymentTransactionRepository.save(payment);
 
-		orderClient.updateOrderStatus(payment.getOrderId(), String.valueOf(MaithilConstants.ORDER_CONFIRMED));
+		orderClient.updateOrderStatus(
+				payment.getOrderId(),
+				String.valueOf(MaithilConstants.ORDER_CONFIRMED),
+				MaithilConstants.PAYMENT_SUCCESS);
 
 		//cartClient.clearCart(payment.getUserId().toString());
 

@@ -1,5 +1,6 @@
 package in.maithilart.notification.service;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +21,9 @@ public class TemplateResolverService {
     }
 
     public List<NotificationTemplate> resolveTemplates(String eventType) {
+        if (MaithilConstants.ORDER_CREATED_EVENT.equals(eventType)) {
+            return Collections.emptyList();
+        }
         return notificationTemplateRepository.findByTemplateKeyAndActive(eventType, true);
     }
 
@@ -29,6 +33,9 @@ public class TemplateResolverService {
      * falling back cleanly to the base eventType templates if none exist.
      */
     public List<NotificationTemplate> resolveTemplates(String eventType, Map<String, Object> enrichedPayload) {
+        if (MaithilConstants.ORDER_CREATED_EVENT.equals(eventType)) {
+            return Collections.emptyList();
+        }
         if (MaithilConstants.ORDER_STATUS_UPDATED_EVENT.equals(eventType) && enrichedPayload != null) {
             Object rawStatus = enrichedPayload.getOrDefault("orderStatus", enrichedPayload.get("status"));
             if (rawStatus != null) {

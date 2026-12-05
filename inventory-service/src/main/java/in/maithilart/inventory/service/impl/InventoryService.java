@@ -140,11 +140,15 @@ public class InventoryService implements IInventoryService {
     @Override
     @Transactional
     public void handlePaymentSuccess(UUID orderId) {
+        if (orderId != null
+                && movementRepository.existsByOrderIdAndMovementType(orderId, "PAYMENT_CONFIRMED_DEDUCTION")) {
+            return;
+        }
+
         MaithilResponse<OrderResponse> orderResponse = orderClient.getInternalOrder(orderId);
 
         if (orderResponse != null && orderResponse.isSuccess() && orderResponse.getData() != null) {
-            OrderResponse orderInfo = orderResponse.getData();
-            orderInfo.getItems().forEach(item -> confirmStock(item.getVariantId(), item.getQuantity(), orderId));
+            confirmOrderItems(orderId, orderResponse.getData().getItems());
         } else {
             throw new MaithilException(MaithilConstants.FAILED_STATUS,
                     "Failed to fetch order details from Order Service for ID: " + orderId);
@@ -280,23 +284,63 @@ public class InventoryService implements IInventoryService {
     @Transactional
     @Override
     public void handleOrderStatusUpdated(UUID orderId, String orderStatus, List<OrderItemResponse> items) {
-        if (orderStatus == null || !STOCK_RELEASE_STATUSES.contains(orderStatus.trim().toUpperCase(Locale.ROOT))) {
+        if (orderStatus == null) {
             return;
         }
-        releaseOrderItemsSafely(orderId, items);
+        String normalized = orderStatus.trim().toUpperCase(Locale.ROOT);
+        if (STOCK_RELEASE_STATUSES.contains(normalized)) {
+            if (orderId != null && movementRepository.existsByOrderIdAndMovementType(orderId, "ORDER_RELEASED")) {
+                return;
+            }
+            List<OrderItemResponse> effectiveItems = resolveOrderItems(orderId, items);
+            releaseOrderItemsSafely(orderId, effectiveItems);
+            return;
+        }
+        if ((String.valueOf(MaithilConstants.ORDER_CONFIRMED).equals(normalized) || "CONFIRMED".equals(normalized))
+                && orderId != null
+                && !movementRepository.existsByOrderIdAndMovementType(orderId, "PAYMENT_CONFIRMED_DEDUCTION")) {
+            List<OrderItemResponse> effectiveItems = resolveOrderItems(orderId, items);
+            confirmOrderItems(orderId, effectiveItems);
+        }
     }
 
     @Transactional
     @Override
     public void handleOrderCancelled(UUID orderId, List<OrderItemResponse> items) {
-        List<OrderItemResponse> effectiveItems = items;
-        if ((effectiveItems == null || effectiveItems.isEmpty()) && orderId != null) {
+        if (orderId != null && movementRepository.existsByOrderIdAndMovementType(orderId, "ORDER_RELEASED")) {
+            return;
+        }
+        List<OrderItemResponse> effectiveItems = resolveOrderItems(orderId, items);
+        releaseOrderItemsSafely(orderId, effectiveItems);
+    }
+
+    private List<OrderItemResponse> resolveOrderItems(UUID orderId, List<OrderItemResponse> items) {
+        if ((items == null || items.isEmpty()) && orderId != null) {
             MaithilResponse<OrderResponse> orderResponse = orderClient.getInternalOrder(orderId);
             if (orderResponse != null && orderResponse.getData() != null) {
-                effectiveItems = orderResponse.getData().getItems();
+                return orderResponse.getData().getItems();
             }
         }
-        releaseOrderItemsSafely(orderId, effectiveItems);
+        return items;
+    }
+
+    private void confirmOrderItems(UUID orderId, List<OrderItemResponse> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        boolean alreadyReserved = orderId != null
+                && movementRepository.existsByOrderIdAndMovementType(orderId, "ORDER_RESERVED");
+        for (OrderItemResponse item : items) {
+            int qty = item.getQuantity() != null ? item.getQuantity() : 0;
+            if (qty <= 0 || item.getVariantId() == null) {
+                continue;
+            }
+            // Handle fast payment completion racing ahead of async ORDER_CREATED polling
+            if (!alreadyReserved) {
+                reserveStock(item.getVariantId(), qty, orderId);
+            }
+            confirmStock(item.getVariantId(), qty, orderId);
+        }
     }
 
     @Transactional
@@ -346,6 +390,11 @@ public class InventoryService implements IInventoryService {
     @Override
     public void handleOrderCreated(UUID orderId, List<OrderItemResponse> items) {
         if (items == null || items.isEmpty()) {
+            return;
+        }
+        if (orderId != null && (movementRepository.existsByOrderIdAndMovementType(orderId, "ORDER_RESERVED")
+                || movementRepository.existsByOrderIdAndMovementType(orderId, "PAYMENT_CONFIRMED_DEDUCTION")
+                || movementRepository.existsByOrderIdAndMovementType(orderId, "ORDER_RELEASED"))) {
             return;
         }
         for (OrderItemResponse item : items) {

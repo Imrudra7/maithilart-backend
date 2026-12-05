@@ -23,4 +23,9 @@ public interface OrderClient {
 	@PutMapping("/order/api/internal/{orderId}/status")
 	MaithilResponse<OrderResponse> updateOrderStatus(@PathVariable UUID orderId, @RequestParam String status);
 
+	@PutMapping("/order/api/internal/{orderId}/status")
+	MaithilResponse<OrderResponse> updateOrderStatus(@PathVariable UUID orderId,
+			@RequestParam String status,
+			@RequestParam("paymentStatus") String paymentStatus);
+
 }

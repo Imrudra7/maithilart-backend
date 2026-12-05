@@ -24,4 +24,6 @@ public interface  IPaymentService {
 
 	PaymentResponse createPaymentUPIGateWay(MaithilPrincipal principal, CreatePaymentRequest request);
 
+	PaymentResponse createCodPayment(String userId, CreatePaymentRequest request);
+
 }
