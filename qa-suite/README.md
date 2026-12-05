@@ -13,6 +13,7 @@ Structured, re-runnable automated QA & Performance verification suite covering a
   - `test-cart-lifecycle.mjs` — Cart creation, add/increase/decrease/delete/clear, negative quantity, invalid methods, cross-user IDOR.
   - `test-order-checkout-e2e.mjs` — Checkout pending-order reuse, address sync/update, cart-change cancellation, stock checks, idempotency keys.
   - `test-payment-webhooks.mjs` — Webhook signature checks, Razorpay/UPI failure/retry behavior, COD confirmation, owner authorization.
+  - `test-e2e-buying-journey.mjs` — End-to-end buying journey (`BUY-01..16`): register/login, slug/id product detail, cart qty & stock guard, checkout reuse/cancel-rebuy, COD confirm, concurrent payment lock, orders & empty cart verification, repeat purchase.
   - `test-notifications-preferences.mjs` — Notification preferences, `/my` ledger, newsletter subscribe/unsubscribe, invalid tokens.
 - `02-resilience/` — Security, RBAC, Concurrency, Fallbacks, Timeouts:
   - `test-security-rbac.mjs` — Unauthenticated blocks, `USER` → `/admin/**` RBAC matrix, forged `X-User-Id`/`X-Gateway-Secret` header stripping, internal endpoint leaks, actuator exposure.

@@ -17,6 +17,7 @@ $funcScripts = @(
     "01-functionality\test-cart-lifecycle.mjs",
     "01-functionality\test-order-checkout-e2e.mjs",
     "01-functionality\test-payment-webhooks.mjs",
+    "01-functionality\test-e2e-buying-journey.mjs",
     "01-functionality\test-notifications-preferences.mjs"
 )
 
