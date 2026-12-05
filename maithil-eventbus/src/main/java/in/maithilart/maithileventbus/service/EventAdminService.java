@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -41,13 +45,23 @@ public class EventAdminService {
 	private final CommunicatorEventRepository eventRepository;
 	private final CommunicatorDeliveryRepository deliveryRepository;
 	private final CommunicatorSubscriptionRepository subscriptionRepository;
+	private final Executor dbReadExecutor;
 
 	public EventAdminService(CommunicatorEventRepository eventRepository,
 			CommunicatorDeliveryRepository deliveryRepository,
 			CommunicatorSubscriptionRepository subscriptionRepository) {
+		this(eventRepository, deliveryRepository, subscriptionRepository, Runnable::run);
+	}
+
+	@Autowired
+	public EventAdminService(CommunicatorEventRepository eventRepository,
+			CommunicatorDeliveryRepository deliveryRepository,
+			CommunicatorSubscriptionRepository subscriptionRepository,
+			@Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
 		this.eventRepository = eventRepository;
 		this.deliveryRepository = deliveryRepository;
 		this.subscriptionRepository = subscriptionRepository;
+		this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
 	}
 
 	public Page<EventResponse> findEvents(String status, String eventType, String entityType, String publisher,
@@ -74,23 +88,42 @@ public class EventAdminService {
 	}
 
 	public EventStatsResponse getStats() {
+		var fPendingDispatch = CompletableFuture.supplyAsync(() -> eventRepository.countByStatus("PENDING_DISPATCH"), dbReadExecutor);
+		var fDispatched = CompletableFuture.supplyAsync(() -> eventRepository.countByStatus("DISPATCHED"), dbReadExecutor);
+		var fDeliveryPending = CompletableFuture.supplyAsync(() -> deliveryRepository.countByStatus("PENDING"), dbReadExecutor);
+		var fDeliverySuccess = CompletableFuture.supplyAsync(() -> deliveryRepository.countByStatus("SUCCESS"), dbReadExecutor);
+		var fDeliveryDead = CompletableFuture.supplyAsync(() -> deliveryRepository.countByStatus("DEAD_LETTER"), dbReadExecutor);
+		var fDeliveryInProgress = CompletableFuture.supplyAsync(() -> deliveryRepository.countByStatus("IN_PROGRESS"), dbReadExecutor);
+
+		CompletableFuture.allOf(
+				fPendingDispatch, fDispatched, fDeliveryPending,
+				fDeliverySuccess, fDeliveryDead, fDeliveryInProgress).join();
+
 		EventStatsResponse response = new EventStatsResponse();
-		response.setPendingDispatch(eventRepository.countByStatus("PENDING_DISPATCH"));
-		response.setDispatched(eventRepository.countByStatus("DISPATCHED"));
-		response.setDeliveryPending(deliveryRepository.countByStatus("PENDING"));
-		response.setDeliverySuccess(deliveryRepository.countByStatus("SUCCESS"));
-		response.setDeliveryDeadLetter(deliveryRepository.countByStatus("DEAD_LETTER"));
-		response.setDeliveryInProgress(deliveryRepository.countByStatus("IN_PROGRESS"));
+		response.setPendingDispatch(fPendingDispatch.join());
+		response.setDispatched(fDispatched.join());
+		response.setDeliveryPending(fDeliveryPending.join());
+		response.setDeliverySuccess(fDeliverySuccess.join());
+		response.setDeliveryDeadLetter(fDeliveryDead.join());
+		response.setDeliveryInProgress(fDeliveryInProgress.join());
 		return response;
 	}
 
 	public EventManagementSummaryResponse getManagementSummary() {
+		var fEventStatus = CompletableFuture.supplyAsync(eventRepository::countByEventStatus, dbReadExecutor);
+		var fDeliveryStatus = CompletableFuture.supplyAsync(deliveryRepository::countByDeliveryStatus, dbReadExecutor);
+		var fEventType = CompletableFuture.supplyAsync(eventRepository::countByEventType, dbReadExecutor);
+		var fPublisher = CompletableFuture.supplyAsync(eventRepository::countByPublisher, dbReadExecutor);
+		var fDeadLetters = CompletableFuture.supplyAsync(deliveryRepository::countDeadLettersBySubscriber, dbReadExecutor);
+
+		CompletableFuture.allOf(fEventStatus, fDeliveryStatus, fEventType, fPublisher, fDeadLetters).join();
+
 		EventManagementSummaryResponse response = new EventManagementSummaryResponse();
-		response.setEventStatus(eventRepository.countByEventStatus());
-		response.setDeliveryStatus(deliveryRepository.countByDeliveryStatus());
-		response.setEventTypeVolume(eventRepository.countByEventType());
-		response.setPublisherVolume(eventRepository.countByPublisher());
-		response.setSubscriberDeadLetters(deliveryRepository.countDeadLettersBySubscriber());
+		response.setEventStatus(fEventStatus.join());
+		response.setDeliveryStatus(fDeliveryStatus.join());
+		response.setEventTypeVolume(fEventType.join());
+		response.setPublisherVolume(fPublisher.join());
+		response.setSubscriberDeadLetters(fDeadLetters.join());
 		return response;
 	}
 

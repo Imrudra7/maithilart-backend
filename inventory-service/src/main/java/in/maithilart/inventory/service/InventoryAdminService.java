@@ -3,7 +3,11 @@ package in.maithilart.inventory.service;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,10 +34,15 @@ public class InventoryAdminService {
 
 	private final VariantStockRepository stockRepository;
 	private final StockMovementRepository movementRepository;
+	private final Executor dbReadExecutor;
 
-	public InventoryAdminService(VariantStockRepository stockRepository, StockMovementRepository movementRepository) {
+	@Autowired
+	public InventoryAdminService(VariantStockRepository stockRepository,
+			StockMovementRepository movementRepository,
+			@Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
 		this.stockRepository = stockRepository;
 		this.movementRepository = movementRepository;
+		this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
 	}
 
 	@Transactional(readOnly = true)
@@ -43,14 +52,23 @@ public class InventoryAdminService {
 				.map(this::mapStock);
 	}
 
-	@Transactional(readOnly = true)
 	public InventoryAdminStatsResponse stats(int threshold) {
 		int safeThreshold = Math.max(threshold, 1);
+		var fTotal = CompletableFuture.supplyAsync(stockRepository::count, dbReadExecutor);
+		var fLow = CompletableFuture.supplyAsync(
+				() -> stockRepository.countByAvailableQuantityLessThanEqual(safeThreshold), dbReadExecutor);
+		var fOut = CompletableFuture.supplyAsync(
+				() -> stockRepository.countByAvailableQuantity(0), dbReadExecutor);
+		var fReserved = CompletableFuture.supplyAsync(
+				() -> stockRepository.countByReservedQuantityGreaterThan(0), dbReadExecutor);
+
+		CompletableFuture.allOf(fTotal, fLow, fOut, fReserved).join();
+
 		InventoryAdminStatsResponse response = new InventoryAdminStatsResponse();
-		response.setTotalVariants(stockRepository.count());
-		response.setLowStockVariants(stockRepository.countByAvailableQuantityLessThanEqual(safeThreshold));
-		response.setOutOfStockVariants(stockRepository.countByAvailableQuantity(0));
-		response.setReservedVariants(stockRepository.countByReservedQuantityGreaterThan(0));
+		response.setTotalVariants(fTotal.join());
+		response.setLowStockVariants(fLow.join());
+		response.setOutOfStockVariants(fOut.join());
+		response.setReservedVariants(fReserved.join());
 		return response;
 	}
 

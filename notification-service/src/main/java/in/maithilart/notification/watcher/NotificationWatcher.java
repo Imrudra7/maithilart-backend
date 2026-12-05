@@ -2,12 +2,16 @@ package in.maithilart.notification.watcher;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.MicroserviceNameProvider;
 import in.maithilart.common.dto.DeliveryRecord;
@@ -35,7 +39,9 @@ public class NotificationWatcher {
     private final SmsNotificationService smsNotificationService;
     private final PushNotificationService pushNotificationService;
     private final NotificationSubscriptionService subscriptionService;
+    private final Executor internalIoExecutor;
 
+    @Autowired
     public NotificationWatcher(
             MaithilEventPoller eventPoller,
             MicroserviceNameProvider microserviceNameProvider,
@@ -45,7 +51,8 @@ public class NotificationWatcher {
             WhatsappNotificationService whatsappNotificationService,
             SmsNotificationService smsNotificationService,
             PushNotificationService pushNotificationService,
-            NotificationSubscriptionService subscriptionService) {
+            NotificationSubscriptionService subscriptionService,
+            @Qualifier("maithilInternalIoExecutor") Executor internalIoExecutor) {
         this.eventPoller = eventPoller;
         this.microserviceNameProvider = microserviceNameProvider;
         this.templateResolverService = templateResolverService;
@@ -55,6 +62,7 @@ public class NotificationWatcher {
         this.smsNotificationService = smsNotificationService;
         this.pushNotificationService = pushNotificationService;
         this.subscriptionService = subscriptionService;
+        this.internalIoExecutor = internalIoExecutor != null ? internalIoExecutor : Runnable::run;
     }
 
     @Scheduled(fixedDelay = 5000)
@@ -66,8 +74,9 @@ public class NotificationWatcher {
             return;
         }
 
-        log.info("Processing {} pending event deliveries for notification-service", deliveries.size());
-        for (DeliveryRecord delivery : deliveries) {
+        log.info("Processing {} pending event deliveries concurrently (key-striped) for notification-service",
+                deliveries.size());
+        MaithilAsyncUtils.runKeyStriped(deliveries, this::deliveryStripeKey, delivery -> {
             try {
                 process(delivery);
                 eventPoller.markSuccess(delivery.getDeliveryId());
@@ -76,7 +85,14 @@ public class NotificationWatcher {
                         delivery.getDeliveryId(), delivery.getEventType(), ex.getMessage(), ex);
                 eventPoller.markFailed(delivery, ex.getMessage(), ex);
             }
+        }, internalIoExecutor, 10000L);
+    }
+
+    private String deliveryStripeKey(DeliveryRecord delivery) {
+        if (delivery.getEntityId() != null) {
+            return delivery.getEntityId().toString();
         }
+        return delivery.getDeliveryId() != null ? delivery.getDeliveryId().toString() : "default";
     }
 
     private void process(DeliveryRecord delivery) throws Exception {

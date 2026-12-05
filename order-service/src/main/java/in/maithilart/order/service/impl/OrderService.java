@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -18,8 +21,12 @@ import feign.FeignException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import in.maithilart.common.annotation.PublishMaithilEvent;
 import in.maithilart.common.constants.MaithilConstants;
@@ -97,11 +104,22 @@ public class OrderService implements IOrderService {
 	private final OrderEventMetadataProvider eventMetadataProvider;
 	
 	private final OrderCurrentUserProvider currentUserProvider;
+	private final Executor dbReadExecutor;
 
 	public OrderService(OrderRepository orderRepository, OrderItemRepository orderItemRepository,
 			OrderAddressRepository orderAddressRepository, OrderAddressHistoryRepository orderAddressHistoryRepository,
 			CartClient cartClient, InventoryClient inventoryClient, OrderEventBridge orderEventBridge,
 			OrderEventMetadataProvider eventMetadataProvider, OrderCurrentUserProvider currentUserProvider) {
+		this(orderRepository, orderItemRepository, orderAddressRepository, orderAddressHistoryRepository, cartClient,
+				inventoryClient, orderEventBridge, eventMetadataProvider, currentUserProvider, Runnable::run);
+	}
+
+	@Autowired
+	public OrderService(OrderRepository orderRepository, OrderItemRepository orderItemRepository,
+			OrderAddressRepository orderAddressRepository, OrderAddressHistoryRepository orderAddressHistoryRepository,
+			CartClient cartClient, InventoryClient inventoryClient, OrderEventBridge orderEventBridge,
+			OrderEventMetadataProvider eventMetadataProvider, OrderCurrentUserProvider currentUserProvider,
+			@Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
 
 		this.orderRepository = orderRepository;
 		this.orderItemRepository = orderItemRepository;
@@ -112,21 +130,41 @@ public class OrderService implements IOrderService {
 		this.orderEventBridge = orderEventBridge;
 		this.eventMetadataProvider = eventMetadataProvider;
 		this.currentUserProvider = currentUserProvider;
+		this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
+	}
+
+	private Executor resolveReadExecutor() {
+		return TransactionSynchronizationManager.isActualTransactionActive() ? Runnable::run : dbReadExecutor;
+	}
+
+	private OrderResponse buildSingleOrderResponse(Order order, boolean includeAddressOrderId) {
+		Executor exec = resolveReadExecutor();
+		UUID orderId = order.getId();
+		var addressFuture = CompletableFuture.supplyAsync(
+				() -> orderAddressRepository.findByOrderId(orderId).orElseThrow(
+						() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND)),
+				exec);
+		var itemsFuture = CompletableFuture.supplyAsync(
+				() -> orderItemRepository.findByOrderId(orderId),
+				exec);
+		try {
+			CompletableFuture.allOf(addressFuture, itemsFuture).join();
+		} catch (CompletionException ex) {
+			if (ex.getCause() instanceof RuntimeException re) {
+				throw re;
+			}
+			throw ex;
+		}
+		return buildOrderResponse(order, addressFuture.join(), itemsFuture.join(), includeAddressOrderId);
 	}
 
 	@Override
-	@Transactional(readOnly = true)
 	public OrderResponse getOrder(UUID orderId, String userId) {
 
 		Order order = orderRepository.findByIdAndUserId(orderId, UUID.fromString(userId)).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
 
-		OrderAddress address = orderAddressRepository.findByOrderId(orderId).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND));
-
-		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
-
-		return buildOrderResponse(order, address, orderItems, true);
+		return buildSingleOrderResponse(order, true);
 	}
 
 	private OrderResponse buildOrderResponse(Order order, OrderAddress address, List<OrderItem> orderItems,
@@ -709,19 +747,30 @@ public class OrderService implements IOrderService {
 	}
 
 	@Override
-	@Transactional(readOnly = true)
 	public List<OrderResponse> getOrders(String userId) {
-
 		List<Order> orders = orderRepository.findByUserIdOrderByCreatedAtDesc(UUID.fromString(userId));
+		return buildBulkOrderResponses(orders);
+	}
+
+	private List<OrderResponse> buildBulkOrderResponses(List<Order> orders) {
 		if (orders == null || orders.isEmpty()) {
 			return Collections.emptyList();
 		}
 
 		List<UUID> orderIds = orders.stream().map(Order::getId).toList();
-		Map<UUID, OrderAddress> addressMap = orderAddressRepository.findByOrderIdIn(orderIds).stream()
-				.collect(Collectors.toMap(OrderAddress::getOrderId, Function.identity(), (a, b) -> a));
-		Map<UUID, List<OrderItem>> itemsByOrder = orderItemRepository.findByOrderIdInOrderByCreatedAtAsc(orderIds).stream()
-				.collect(Collectors.groupingBy(OrderItem::getOrderId));
+		Executor exec = resolveReadExecutor();
+		var addressFuture = CompletableFuture.supplyAsync(
+				() -> orderAddressRepository.findByOrderIdIn(orderIds).stream()
+						.collect(Collectors.toMap(OrderAddress::getOrderId, Function.identity(), (a, b) -> a)),
+				exec);
+		var itemsFuture = CompletableFuture.supplyAsync(
+				() -> orderItemRepository.findByOrderIdInOrderByCreatedAtAsc(orderIds).stream()
+						.collect(Collectors.groupingBy(OrderItem::getOrderId)),
+				exec);
+		CompletableFuture.allOf(addressFuture, itemsFuture).join();
+
+		Map<UUID, OrderAddress> addressMap = addressFuture.join();
+		Map<UUID, List<OrderItem>> itemsByOrder = itemsFuture.join();
 
 		List<OrderResponse> responses = new ArrayList<>(orders.size());
 		for (Order order : orders) {
@@ -798,17 +847,11 @@ public class OrderService implements IOrderService {
 	}
 
 	@Override
-	@Transactional(readOnly = true)
 	public OrderResponse getAdminOrder(UUID orderId) {
 		Order order = orderRepository.findById(orderId).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
 
-		OrderAddress address = orderAddressRepository.findByOrderId(orderId).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND));
-
-		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
-
-		return buildOrderResponse(order, address, orderItems, true);
+		return buildSingleOrderResponse(order, true);
 	}
 
 	@Override
@@ -817,12 +860,7 @@ public class OrderService implements IOrderService {
 		Order order = orderRepository.findById(orderId).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
 
-		OrderAddress address = orderAddressRepository.findByOrderId(orderId).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND));
-
-		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
-
-		return buildOrderResponse(order, address, orderItems, false);
+		return buildSingleOrderResponse(order, false);
 	}
 	private void addMetadataIfAvailable(Object anyInput) {
 
@@ -857,17 +895,8 @@ public class OrderService implements IOrderService {
 
 	@Override
 	public List<OrderResponse> getAdminOrders(String userId) {
-
-		List<Order> orders = orderRepository.findAll();
-
-		List<OrderResponse> responses = new ArrayList<>();
-
-		for (Order order : orders) {
-
-			responses.add(getOrder(order.getId(), String.valueOf(order.getUserId())));
-		}
-
-		return responses;
+		List<Order> orders = orderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+		return buildBulkOrderResponses(orders);
 	}
 
 }

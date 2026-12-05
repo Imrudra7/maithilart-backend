@@ -36,6 +36,8 @@ import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -50,6 +52,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
@@ -64,6 +68,7 @@ public class JobDefinitionService {
     private final DynamicSchedulerService schedulerService;
     private final QueryCreatorEngine queryEngine;
     private final MicroserviceRegistryProperties microserviceRegistry;
+    private final Executor dbReadExecutor;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -75,6 +80,19 @@ public class JobDefinitionService {
                                 DynamicSchedulerService schedulerService,
                                 QueryCreatorEngine queryEngine,
                                 MicroserviceRegistryProperties microserviceRegistry) {
+        this(jobRepo, scheduleRepo, dsRepo, jobExecRepo, schedulerService, queryEngine, microserviceRegistry,
+                Runnable::run);
+    }
+
+    @Autowired
+    public JobDefinitionService(JobDefinitionRepository jobRepo,
+                                JobScheduleRepository scheduleRepo,
+                                DataSourceRegistryRepository dsRepo,
+                                JobExecutionRepository jobExecRepo,
+                                DynamicSchedulerService schedulerService,
+                                QueryCreatorEngine queryEngine,
+                                MicroserviceRegistryProperties microserviceRegistry,
+                                @Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
         this.jobRepo = jobRepo;
         this.scheduleRepo = scheduleRepo;
         this.dsRepo = dsRepo;
@@ -82,6 +100,7 @@ public class JobDefinitionService {
         this.schedulerService = schedulerService;
         this.queryEngine = queryEngine;
         this.microserviceRegistry = microserviceRegistry;
+        this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
     }
 
     /**
@@ -377,14 +396,21 @@ public class JobDefinitionService {
         return mapToResponse(job, runningOpt.orElse(null), lastRun);
     }
 
-    @Transactional(readOnly = true)
     public JobSummaryResponse getSummary() {
+        var fTotal = CompletableFuture.supplyAsync(jobRepo::count, dbReadExecutor);
+        var fQueryJobs = CompletableFuture.supplyAsync(() -> jobRepo.countByJobType(JobType.QUERY_JOB), dbReadExecutor);
+        var fBeanJobs = CompletableFuture.supplyAsync(() -> jobRepo.countByJobType(JobType.BEAN_JOB), dbReadExecutor);
+        var fEnabledSchedules = CompletableFuture.supplyAsync(scheduleRepo::countActiveEnabledSchedules, dbReadExecutor);
+        var fActiveJobs = CompletableFuture.supplyAsync(() -> jobRepo.countByStatus("ACTIVE"), dbReadExecutor);
+
+        CompletableFuture.allOf(fTotal, fQueryJobs, fBeanJobs, fEnabledSchedules, fActiveJobs).join();
+
         return new JobSummaryResponse(
-                jobRepo.count(),
-                jobRepo.countByJobType(JobType.QUERY_JOB),
-                jobRepo.countByJobType(JobType.BEAN_JOB),
-                scheduleRepo.countActiveEnabledSchedules(),
-                jobRepo.countByStatus("ACTIVE")
+                fTotal.join(),
+                fQueryJobs.join(),
+                fBeanJobs.join(),
+                fEnabledSchedules.join(),
+                fActiveJobs.join()
         );
     }
 
@@ -517,13 +543,14 @@ public class JobDefinitionService {
     public JobDefinitionResponse getJob(Long id) {
         JobDefinition job = jobRepo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("JobDefinition not found with ID: " + id));
-        JobExecutionRecord activeRun = jobExecRepo
-                .findFirstByJobDefinitionIdAndStatusOrderByCreatedAtDesc(id, ExecutionStatus.RUNNING)
-                .orElse(null);
-        JobExecutionRecord lastRun = jobExecRepo
-                .findFirstByJobDefinitionIdOrderByCreatedAtDesc(id)
-                .orElse(null);
-        return mapToResponse(job, activeRun, lastRun);
+        var fActiveRun = CompletableFuture.supplyAsync(
+                () -> jobExecRepo.findFirstByJobDefinitionIdAndStatusOrderByCreatedAtDesc(id, ExecutionStatus.RUNNING).orElse(null),
+                dbReadExecutor);
+        var fLastRun = CompletableFuture.supplyAsync(
+                () -> jobExecRepo.findFirstByJobDefinitionIdOrderByCreatedAtDesc(id).orElse(null),
+                dbReadExecutor);
+        CompletableFuture.allOf(fActiveRun, fLastRun).join();
+        return mapToResponse(job, fActiveRun.join(), fLastRun.join());
     }
 
     @Transactional

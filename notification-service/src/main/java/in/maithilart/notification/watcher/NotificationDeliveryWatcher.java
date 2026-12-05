@@ -1,52 +1,62 @@
 package in.maithilart.notification.watcher;
 
 import java.util.List;
+import java.util.concurrent.Executor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.context.provider.MicroserviceNameProvider;
 import in.maithilart.common.dto.NotificationDeliveryRecord;
 import in.maithilart.common.event.poller.MaithilEventPoller;
-import in.maithilart.common.event.util.Messenger;
 import in.maithilart.notification.dto.EmailProviderResult;
 import in.maithilart.notification.service.INotificationService;
 
 @Service
 public class NotificationDeliveryWatcher {
 
+	private static final Logger log = LoggerFactory.getLogger(NotificationDeliveryWatcher.class);
+
 	private final MaithilEventPoller eventPoller;
 	private final MicroserviceNameProvider microserviceNameProvider;
-	private final Messenger messenger;
 	private final INotificationService notificationService;
+	private final Executor httpIoExecutor;
 
-	public NotificationDeliveryWatcher(MaithilEventPoller eventPoller, Messenger messenger,
-			MicroserviceNameProvider microserviceNameProvider, INotificationService notificationService) {
+	@Autowired
+	public NotificationDeliveryWatcher(
+			MaithilEventPoller eventPoller,
+			MicroserviceNameProvider microserviceNameProvider,
+			INotificationService notificationService,
+			@Qualifier("maithilHttpIoExecutor") Executor httpIoExecutor) {
 		this.eventPoller = eventPoller;
 		this.microserviceNameProvider = microserviceNameProvider;
-		this.messenger = messenger;
-
 		this.notificationService = notificationService;
+		this.httpIoExecutor = httpIoExecutor != null ? httpIoExecutor : Runnable::run;
 	}
 
 	@Scheduled(fixedDelay = 5000)
 	public void poll() {
-		System.out.println(microserviceNameProvider.getMicroservicename() + " Delivery Watching 👀📭📬📫📥");
 		List<NotificationDeliveryRecord> deliveries = eventPoller.pollPendingNotificationDeliveries(50);
-		if (null != deliveries && !deliveries.isEmpty()) {
-			System.out.println("💌✉️📧📨📩📤Notification Found: " + deliveries);
+		if (deliveries == null || deliveries.isEmpty()) {
+			return;
 		}
-		for (NotificationDeliveryRecord delivery : deliveries) {
+		log.info("Dispatching {} notification deliveries concurrently for {}",
+				deliveries.size(), microserviceNameProvider.getMicroservicename());
 
+		MaithilAsyncUtils.fanOutCollect(deliveries, delivery -> {
 			try {
 				EmailProviderResult result = process(delivery);
 				eventPoller.markNotificationDeliverySuccess(delivery.getDeliveryId(), result.getProviderMessageId());
-
 			} catch (Exception ex) {
 				eventPoller.markNotificationDeliveryFailed(delivery, ex.getMessage(), ex);
 			}
-
-		}
+			return null;
+		}, httpIoExecutor, 20000L);
 	}
 
 	private EmailProviderResult process(NotificationDeliveryRecord delivery) throws Exception {

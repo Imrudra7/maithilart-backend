@@ -1,8 +1,8 @@
 {
   "suiteName": "Catalog & Discovery Suite",
   "category": "Functionality",
-  "startedAt": "2026-12-05T14:44:45.623Z",
-  "finishedAt": "2026-12-05T14:44:46.589Z",
+  "startedAt": "2026-12-05T15:51:54.114Z",
+  "finishedAt": "2026-12-05T15:51:55.319Z",
   "summary": {
     "total": 6,
     "pass": 6,
@@ -23,11 +23,11 @@
       "title": "GET /product/api/public/category/tree returns active hierarchical categories",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 368.71,
+      "latencyMs": 283.59,
       "reqBytes": 0,
-      "resBytes": 2288,
+      "resBytes": 2690,
       "expected": "200 OK with category tree array",
-      "actual": "HTTP 200, topCategories=7, bytes=2288",
+      "actual": "HTTP 200, topCategories=9, bytes=2690",
       "notes": ""
     },
     {
@@ -42,11 +42,11 @@
       "title": "GET /product/api/public/category/list returns flat categories for dropdowns",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 46.64,
+      "latencyMs": 62.45,
       "reqBytes": 0,
-      "resBytes": 2285,
+      "resBytes": 2687,
       "expected": "200 OK with category list",
-      "actual": "HTTP 200, count=10",
+      "actual": "HTTP 200, count=12",
       "notes": ""
     },
     {
@@ -61,9 +61,9 @@
       "title": "GET /product/api/public/all returns active products with variants",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 345.43,
+      "latencyMs": 582.91,
       "reqBytes": 0,
-      "resBytes": 8061,
+      "resBytes": 8058,
       "expected": "200 OK with full active product catalog",
       "actual": "HTTP 200, products=9, variants=16, payload=7.9KB",
       "notes": ""
@@ -80,11 +80,11 @@
       "title": "GET /product/api/public/{id} and /slug/{slug} return matching product",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 100.14,
+      "latencyMs": 103.39,
       "reqBytes": 0,
-      "resBytes": 1767,
+      "resBytes": 1765,
       "expected": "200 OK matching exact product ID and slug",
-      "actual": "byId=61.65ms, bySlug=38.49ms",
+      "actual": "byId=51.42ms, bySlug=51.97ms",
       "notes": ""
     },
     {
@@ -99,9 +99,9 @@
       "title": "GET /product/api/public/merchant/{id} resolves artisan profile",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 44.78,
+      "latencyMs": 40.99,
       "reqBytes": 0,
-      "resBytes": 517,
+      "resBytes": 520,
       "expected": "200 OK merchant details",
       "actual": "HTTP 200 merchant=Annapurna Jha",
       "notes": ""
@@ -118,7 +118,7 @@
       "title": "Non-existent UUID & malformed UUID should return 404/400 (never 500)",
       "status": "PASS",
       "httpStatus": "404/400",
-      "latencyMs": 51.53,
+      "latencyMs": 119.38000000000001,
       "reqBytes": 0,
       "resBytes": 0,
       "expected": "404 / 400 clean error responses",

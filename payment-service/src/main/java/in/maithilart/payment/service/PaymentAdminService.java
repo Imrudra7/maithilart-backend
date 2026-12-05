@@ -4,7 +4,11 @@ import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -32,16 +36,20 @@ public class PaymentAdminService {
 	private final PaymentRefundRepository paymentRefundRepository;
 	private final PaymentEventBridge paymentEventBridge;
 	private final PaymentEventMetadataProvider eventMetadataProvider;
+	private final Executor dbReadExecutor;
 
+	@Autowired
 	public PaymentAdminService(
 			PaymentTransactionRepository paymentTransactionRepository,
 			PaymentRefundRepository paymentRefundRepository,
 			PaymentEventBridge paymentEventBridge,
-			PaymentEventMetadataProvider eventMetadataProvider) {
+			PaymentEventMetadataProvider eventMetadataProvider,
+			@Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
 		this.paymentTransactionRepository = paymentTransactionRepository;
 		this.paymentRefundRepository = paymentRefundRepository;
 		this.paymentEventBridge = paymentEventBridge;
 		this.eventMetadataProvider = eventMetadataProvider;
+		this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
 	}
 
 	public Page<PaymentResponse> findPayments(String status, String query, int page, int size, String sortBy,
@@ -63,16 +71,25 @@ public class PaymentAdminService {
 	}
 
 	public PaymentAdminStatsResponse stats() {
+		var fTotal = CompletableFuture.supplyAsync(paymentTransactionRepository::count, dbReadExecutor);
+		var fSuccess = CompletableFuture.supplyAsync(
+				() -> paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_SUCCESS), dbReadExecutor);
+		var fPending = CompletableFuture.supplyAsync(
+				() -> paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_PENDING), dbReadExecutor);
+		var fFailed = CompletableFuture.supplyAsync(
+				() -> paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_FAILED), dbReadExecutor);
+		var fTotalAmount = CompletableFuture.supplyAsync(
+				() -> paymentTransactionRepository.sumAmountByStatus(MaithilConstants.PAYMENT_SUCCESS), dbReadExecutor);
+
+		CompletableFuture.allOf(fTotal, fSuccess, fPending, fFailed, fTotalAmount).join();
+
 		PaymentAdminStatsResponse response = new PaymentAdminStatsResponse();
-		response.setTotalPayments(paymentTransactionRepository.count());
-		response.setSuccessPayments(paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_SUCCESS));
-		response.setPendingPayments(paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_PENDING));
-		response.setFailedPayments(paymentTransactionRepository.countByStatus(MaithilConstants.PAYMENT_FAILED));
-		response.setTotalAmount(paymentTransactionRepository.findAll().stream()
-				.filter(payment -> MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus()))
-				.map(PaymentTransaction::getAmount)
-				.filter(amount -> amount != null)
-				.reduce(BigDecimal.ZERO, BigDecimal::add));
+		response.setTotalPayments(fTotal.join());
+		response.setSuccessPayments(fSuccess.join());
+		response.setPendingPayments(fPending.join());
+		response.setFailedPayments(fFailed.join());
+		BigDecimal sum = fTotalAmount.join();
+		response.setTotalAmount(sum != null ? sum : BigDecimal.ZERO);
 		return response;
 	}
 

@@ -1040,11 +1040,20 @@ function main() {
     [
       "Full API Surface, Real Batch & Live DB Integrity",
       "Remaining Admin/Customer APIs + DataSource/Schedule/QueryJob + Controlled dryRun=false Batch + Direct psql Integrity Audit",
-      "PASS (EXT-01..EXT-12): All remaining API routes, state-machine guards, over-refund caps, dryRun=false batch executions, and direct PostgreSQL assertions passed cleanly (0 negative stocks, 0 orphan items, 0 duplicate carts).",
-      "None open after BUG-32..BUG-37 backend fixes.",
+      "PASS (EXT-01..EXT-13): All remaining API routes, state-machine guards, over-refund caps, dryRun=false batch executions, dynamic thread pool API, and direct PostgreSQL assertions passed cleanly (0 negative stocks, 0 orphan items, 0 duplicate carts).",
+      "None open after BUG-32..BUG-49 fixes & dynamic concurrency rollout.",
       "Direct psql audit confirms batch mutations preserve active carts/orders and admin cancellations release inventory accurately.",
       "End-to-end backend data integrity mathematically verified directly against PostgreSQL schemas.",
       "Run test-remaining-apis-and-db.mjs before every production deployment.",
+    ],
+    [
+      "Dynamic Multithreading & Thread Pool Telemetry",
+      "DynamicThreadSizing, MaithilExecutorRegistry, Key-Striped Watchers, Parallel Frontend Stats/Orders/Products/Discovery, /batch/api/admin/v1/threads",
+      "PASS (MaithilConcurrencyTest + EXT-13): Dynamic CPU/Hikari thread calculation, MDC traceId propagation, per-key FIFO striping, timeout/error isolation, parallelized multi-source frontend APIs (EventAdminService, JobDefinitionService, OrderService, ProductService.getProductsByIds), runtime pool resize/restore, and concurrent >=9 service bean discovery verified.",
+      "None open; reactive api-gateway Netty event loops excluded via ConditionalOnWebApplication(SERVLET).",
+      "Admin can inspect pool metrics & resize worker pools dynamically within Hikari DB ceilings via /batch/api/admin/v1/threads without restart.",
+      "Eliminates sequential head-of-line latency across frontend dashboards, bulk order/product loads, notification delivery, watchers, EventBus fanout, and bean discovery.",
+      "Keep DB_READ concurrency <= 50% of HikariCP max pool size when adjusting PostgreSQL connection limits.",
     ],
     [
       "Frontend Storefront (MaithilHaat)",

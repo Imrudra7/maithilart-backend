@@ -11,9 +11,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -55,6 +60,7 @@ public class NotificationPayloadEnricher {
     private final String frontendUrl;
     private final String adminEmail;
     private final String adminPhone;
+    private final Executor internalIoExecutor;
 
     public NotificationPayloadEnricher(
             Messenger messenger,
@@ -65,6 +71,21 @@ public class NotificationPayloadEnricher {
             @Value("${maithil.frontend.url:https://maithilhaat.in}") String frontendUrl,
             @Value("${maithil.notification.admin-email:notifications@maithilart.in}") String adminEmail,
             @Value("${maithil.notification.admin-phone:}") String adminPhone) {
+        this(messenger, orderClient, userClient, renderEngine, subscriptionService,
+                frontendUrl, adminEmail, adminPhone, Runnable::run);
+    }
+
+    @Autowired
+    public NotificationPayloadEnricher(
+            Messenger messenger,
+            OrderClient orderClient,
+            UserClient userClient,
+            TemplateRenderEngine renderEngine,
+            NotificationSubscriptionService subscriptionService,
+            @Value("${maithil.frontend.url:https://maithilhaat.in}") String frontendUrl,
+            @Value("${maithil.notification.admin-email:notifications@maithilart.in}") String adminEmail,
+            @Value("${maithil.notification.admin-phone:}") String adminPhone,
+            @Qualifier("maithilInternalIoExecutor") Executor internalIoExecutor) {
         this.messenger = messenger;
         this.orderClient = orderClient;
         this.userClient = userClient;
@@ -75,6 +96,7 @@ public class NotificationPayloadEnricher {
                 : frontendUrl;
         this.adminEmail = adminEmail != null ? adminEmail.trim() : "";
         this.adminPhone = adminPhone != null ? adminPhone.trim() : "";
+        this.internalIoExecutor = internalIoExecutor != null ? internalIoExecutor : Runnable::run;
     }
 
     public Map<String, Object> enrich(DeliveryRecord delivery) {
@@ -105,10 +127,6 @@ public class NotificationPayloadEnricher {
             ctx.put("orderId", orderIdStr);
         }
 
-        if (orderIdStr != null) {
-            enrichFromOrder(ctx, orderIdStr);
-        }
-
         String userIdStr = firstString(ctx, List.of("userId"));
         if (userIdStr == null && "USER".equalsIgnoreCase(delivery.getEntityType()) && delivery.getEntityId() != null) {
             userIdStr = delivery.getEntityId().toString();
@@ -118,9 +136,33 @@ public class NotificationPayloadEnricher {
         boolean needsEmail = renderEngine.resolveRecipientEmail(ctx) == null;
         boolean needsPhone = renderEngine.resolveRecipientPhone(ctx) == null;
         boolean needsName = firstString(ctx, List.of("fullName", "customerName")) == null;
+        boolean fetchOrder = orderIdStr != null;
+        boolean fetchUser = userIdStr != null && (needsEmail || needsPhone || needsName);
 
-        if (userIdStr != null && (needsEmail || needsPhone || needsName)) {
-            enrichFromUser(ctx, userIdStr);
+        if (fetchOrder && fetchUser) {
+            final String oid = orderIdStr;
+            final String uid = userIdStr;
+            CompletableFuture<OrderResponse> orderFuture = CompletableFuture
+                    .supplyAsync(() -> fetchOrderSafely(oid), internalIoExecutor)
+                    .orTimeout(5000L, TimeUnit.MILLISECONDS)
+                    .exceptionally(ex -> null);
+            CompletableFuture<UserProfileResponse> userFuture = CompletableFuture
+                    .supplyAsync(() -> fetchUserSafely(uid), internalIoExecutor)
+                    .orTimeout(5000L, TimeUnit.MILLISECONDS)
+                    .exceptionally(ex -> null);
+            CompletableFuture.allOf(orderFuture, userFuture).join();
+            applyOrderToContext(ctx, orderFuture.join());
+            applyUserToContext(ctx, userFuture.join());
+        } else {
+            if (fetchOrder) {
+                applyOrderToContext(ctx, fetchOrderSafely(orderIdStr));
+            }
+            boolean stillNeedsUser = renderEngine.resolveRecipientEmail(ctx) == null
+                    || renderEngine.resolveRecipientPhone(ctx) == null
+                    || firstString(ctx, List.of("fullName", "customerName")) == null;
+            if (userIdStr != null && stillNeedsUser) {
+                applyUserToContext(ctx, fetchUserSafely(userIdStr));
+            }
         }
 
         if (ADMIN_OPS_EVENTS.contains(delivery.getEventType())) {
@@ -179,14 +221,22 @@ public class NotificationPayloadEnricher {
         }
     }
 
-    private void enrichFromOrder(Map<String, Object> ctx, String orderIdStr) {
+    private OrderResponse fetchOrderSafely(String orderIdStr) {
         try {
             UUID orderId = UUID.fromString(orderIdStr);
             MaithilResponse<OrderResponse> res = orderClient.getOrder(orderId);
-            OrderResponse order = res != null ? res.getData() : null;
-            if (order == null) {
-                return;
-            }
+            return res != null ? res.getData() : null;
+        } catch (Exception ex) {
+            log.debug("Optional order enrichment skipped for orderId={}: {}", orderIdStr, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void applyOrderToContext(Map<String, Object> ctx, OrderResponse order) {
+        if (order == null) {
+            return;
+        }
+        try {
 
             ctx.putIfAbsent("orderStatus", order.getStatus());
             ctx.put("status", order.getStatus());
@@ -228,30 +278,34 @@ public class NotificationPayloadEnricher {
                 ctx.put("itemsHtmlRows", buildItemsHtmlRows(items));
             }
         } catch (Exception ex) {
-            log.debug("Optional order enrichment skipped for orderId={}: {}", orderIdStr, ex.getMessage());
+            log.debug("Optional order enrichment mapping skipped: {}", ex.getMessage());
         }
     }
 
-    private void enrichFromUser(Map<String, Object> ctx, String userIdStr) {
+    private UserProfileResponse fetchUserSafely(String userIdStr) {
         try {
             UUID userId = UUID.fromString(userIdStr);
             MaithilResponse<UserProfileResponse> res = userClient.getUserById(userId);
-            UserProfileResponse user = res != null ? res.getData() : null;
-            if (user == null) {
-                return;
-            }
-            if (user.getEmail() != null && !user.getEmail().isBlank()) {
-                ctx.putIfAbsent("email", user.getEmail());
-            }
-            if (user.getFullName() != null && !user.getFullName().isBlank()) {
-                ctx.putIfAbsent("fullName", user.getFullName());
-                ctx.putIfAbsent("customerName", user.getFullName());
-            }
-            if (user.getPhoneNumber() != null && !user.getPhoneNumber().isBlank()) {
-                ctx.putIfAbsent("phoneNumber", user.getPhoneNumber());
-            }
+            return res != null ? res.getData() : null;
         } catch (Exception ex) {
             log.debug("Optional user enrichment skipped for userId={}: {}", userIdStr, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void applyUserToContext(Map<String, Object> ctx, UserProfileResponse user) {
+        if (user == null) {
+            return;
+        }
+        if (user.getEmail() != null && !user.getEmail().isBlank()) {
+            ctx.putIfAbsent("email", user.getEmail());
+        }
+        if (user.getFullName() != null && !user.getFullName().isBlank()) {
+            ctx.putIfAbsent("fullName", user.getFullName());
+            ctx.putIfAbsent("customerName", user.getFullName());
+        }
+        if (user.getPhoneNumber() != null && !user.getPhoneNumber().isBlank()) {
+            ctx.putIfAbsent("phoneNumber", user.getPhoneNumber());
         }
     }
 

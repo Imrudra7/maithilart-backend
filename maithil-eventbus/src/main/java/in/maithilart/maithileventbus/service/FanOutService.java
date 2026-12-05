@@ -1,11 +1,17 @@
 package in.maithilart.maithileventbus.service;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,14 +29,25 @@ public class FanOutService {
     private final CommunicatorEventRepository eventRepo;
     private final CommunicatorSubscriptionRepository subscriptionRepo;
     private final CommunicatorDeliveryRepository deliveryRepo;
+    private final Executor dbReadExecutor;
 
     public FanOutService(
             CommunicatorEventRepository eventRepo,
             CommunicatorSubscriptionRepository subscriptionRepo,
             CommunicatorDeliveryRepository deliveryRepo) {
+        this(eventRepo, subscriptionRepo, deliveryRepo, Runnable::run);
+    }
+
+    @Autowired
+    public FanOutService(
+            CommunicatorEventRepository eventRepo,
+            CommunicatorSubscriptionRepository subscriptionRepo,
+            CommunicatorDeliveryRepository deliveryRepo,
+            @Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
         this.eventRepo = eventRepo;
         this.subscriptionRepo = subscriptionRepo;
         this.deliveryRepo = deliveryRepo;
+        this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
     }
 
     @Transactional
@@ -40,10 +57,18 @@ public class FanOutService {
             return;
         }
 
-        log.info("Fanning out {} pending communicator events", events.size());
+        // Deduplicate & prefetch active subscriptions once per distinct eventType concurrently
+        List<String> distinctTypes = events.stream()
+                .map(CommunicatorEvent::getEventType)
+                .filter(t -> t != null && !t.isBlank())
+                .distinct()
+                .toList();
+        Map<String, List<CommunicatorSubscription>> subsByType = prefetchSubscriptions(distinctTypes);
+
+        log.info("Fanning out {} pending communicator events ({} distinct event types)",
+                events.size(), distinctTypes.size());
         for (CommunicatorEvent event : events) {
-            List<CommunicatorSubscription> subs =
-                    subscriptionRepo.findByEventTypeAndActive(event.getEventType(), true);
+            List<CommunicatorSubscription> subs = subsByType.get(event.getEventType());
 
             if (subs != null && !subs.isEmpty()) {
                 for (CommunicatorSubscription sub : subs) {
@@ -54,8 +79,28 @@ public class FanOutService {
             }
 
             event.setStatus("DISPATCHED");
-            eventRepo.save(event);
         }
+        eventRepo.saveAll(events);
+    }
+
+    private Map<String, List<CommunicatorSubscription>> prefetchSubscriptions(List<String> distinctTypes) {
+        Map<String, List<CommunicatorSubscription>> result = new HashMap<>();
+        if (distinctTypes.size() <= 1) {
+            for (String type : distinctTypes) {
+                result.put(type, subscriptionRepo.findByEventTypeAndActive(type, true));
+            }
+            return result;
+        }
+        Map<String, CompletableFuture<List<CommunicatorSubscription>>> futures = new HashMap<>();
+        for (String type : distinctTypes) {
+            futures.put(type, CompletableFuture.supplyAsync(
+                    () -> subscriptionRepo.findByEventTypeAndActive(type, true), dbReadExecutor));
+        }
+        CompletableFuture.allOf(futures.values().toArray(CompletableFuture[]::new)).join();
+        for (Map.Entry<String, CompletableFuture<List<CommunicatorSubscription>>> entry : futures.entrySet()) {
+            result.put(entry.getKey(), entry.getValue().join());
+        }
+        return result;
     }
 
     private void createDeliveryIfAbsent(CommunicatorEvent event, CommunicatorSubscription sub) {

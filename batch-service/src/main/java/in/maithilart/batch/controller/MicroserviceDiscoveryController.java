@@ -33,6 +33,12 @@ public class MicroserviceDiscoveryController {
         return ResponseEntity.ok(ApiResponse.ok(discoveryService.listMicroservices()));
     }
 
+    @GetMapping("/beans/all")
+    @Operation(summary = "Discover MaithilBatchJob beans across all registered microservices concurrently")
+    public ResponseEntity<ApiResponse<List<MicroserviceBeansResponse>>> discoverAllBeans() {
+        return ResponseEntity.ok(ApiResponse.ok(discoveryService.discoverAllBeans()));
+    }
+
     @GetMapping("/{serviceId}/beans")
     @Operation(summary = "Discover all MaithilBatchJob Spring beans exposed by a microservice")
     public ResponseEntity<ApiResponse<MicroserviceBeansResponse>> discoverBeans(@PathVariable String serviceId) {

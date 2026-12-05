@@ -730,6 +730,57 @@ export async function runRemainingApisAndDbTests() {
     };
   }, { priority: "Critical" });
 
+  // ---------------------------------------------------------------------------
+  // EXT-13: Dynamic Multithreading, Thread Pool API & Parallel Bean Discovery
+  // ---------------------------------------------------------------------------
+  await rec.run("EXT-13", "batch-service", "Dynamic Thread Pool Telemetry, Runtime Resize & Parallel Bean Discovery", "Concurrency & Scalability", "Verify customer 403 RBAC on /threads, admin thread pool snapshot & optimal thread calculation, runtime pool resize + restore, and concurrent /microservices/beans/all discovery", async () => {
+    const custDenied = await custB.request("GET", "/batch/api/admin/v1/threads");
+    assert(custDenied.status === 403, `Expected 403 for customer on /batch/api/admin/v1/threads, got ${custDenied.status}`);
+
+    const [threadsRes, optimalRes, allBeansRes, evStatsRes, batchSumRes] = await Promise.all([
+      admin.request("GET", "/batch/api/admin/v1/threads"),
+      admin.request("GET", "/batch/api/admin/v1/threads/optimal?workload=EXTERNAL_HTTP"),
+      admin.request("GET", "/batch/api/admin/v1/microservices/beans/all", { timeoutMs: 15000 }),
+      admin.request("GET", "/eventbus/api/admin/events/stats"),
+      admin.request("GET", "/batch/api/admin/v1/jobs/summary"),
+    ]);
+
+    assert(threadsRes.status === 200, `GET /threads failed: ${threadsRes.status} ${threadsRes.text}`);
+    assert(optimalRes.status === 200, `GET /threads/optimal failed: ${optimalRes.status} ${optimalRes.text}`);
+    assert(allBeansRes.status === 200, `GET /microservices/beans/all failed: ${allBeansRes.status} ${allBeansRes.text}`);
+    assert(evStatsRes.status === 200 && evStatsRes.json?.data?.dispatched !== undefined, `GET /eventbus/api/admin/events/stats failed: ${evStatsRes.status}`);
+    assert(batchSumRes.status === 200 && batchSumRes.json?.data?.totalJobs !== undefined, `GET /batch/api/admin/v1/jobs/summary failed: ${batchSumRes.status}`);
+
+    const tData = threadsRes.json?.data || {};
+    const pools = tData.pools || [];
+    const httpPool = pools.find((p) => p.poolName === "maithilHttpIoExecutor");
+    assert(tData.availableCpuCores >= 2, `Invalid availableCpuCores: ${tData.availableCpuCores}`);
+    assert(pools.some((p) => p.poolName === "maithilDbReadExecutor"), "Missing maithilDbReadExecutor snapshot");
+    assert(httpPool, "Missing maithilHttpIoExecutor snapshot");
+    assert((optimalRes.json?.data?.optimalThreads || 0) >= 6, `Unexpected optimal EXTERNAL_HTTP threads: ${optimalRes.text}`);
+
+    const origCore = httpPool.corePoolSize;
+    const origMax = httpPool.maxPoolSize;
+    try {
+      const resizeRes = await admin.request("POST", "/batch/api/admin/v1/threads/maithilHttpIoExecutor/resize?core=5&max=14");
+      assert(resizeRes.status === 200, `POST /threads/resize failed: ${resizeRes.status} ${resizeRes.text}`);
+      assert(resizeRes.json?.data?.corePoolSize === 5 && resizeRes.json?.data?.maxPoolSize === 14,
+        `Unexpected resized pool dimensions: ${resizeRes.text}`);
+    } finally {
+      await admin.request("POST", `/batch/api/admin/v1/threads/maithilHttpIoExecutor/resize?core=${origCore}&max=${origMax}`);
+    }
+
+    const discoveredServices = Array.isArray(allBeansRes.json?.data) ? allBeansRes.json.data : [];
+    assert(discoveredServices.length >= 9, `Expected >=9 microservices in /beans/all, got ${discoveredServices.length}`);
+
+    return {
+      status: "PASS",
+      httpStatus: 200,
+      expected: "Customer 403, live pools + dynamic sizing + runtime resize/restore + >=9 concurrent service bean discoveries",
+      actual: `cores=${tData.availableCpuCores}, pools=${pools.length}, optimalHttp=${optimalRes.json.data.optimalThreads}, discoveredServices=${discoveredServices.length}`,
+    };
+  }, { priority: "High" });
+
   rec.save(RESULTS_PATH);
   return rec;
 }

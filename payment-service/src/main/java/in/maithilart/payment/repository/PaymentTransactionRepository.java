@@ -1,5 +1,6 @@
 package in.maithilart.payment.repository;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,4 +35,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 	Optional<PaymentTransaction> findLockedByPaymentId(@Param("paymentId") UUID paymentId);
 
 	long countByStatus(String status);
+
+	@Query("SELECT COALESCE(SUM(p.amount), 0) FROM PaymentTransaction p WHERE p.status = :status")
+	BigDecimal sumAmountByStatus(@Param("status") String status);
 }

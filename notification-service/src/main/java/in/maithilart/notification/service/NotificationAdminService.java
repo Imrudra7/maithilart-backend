@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -67,14 +71,17 @@ public class NotificationAdminService {
 	private final WhatsappNotificationRepository whatsappNotificationRepository;
 	private final SmsNotificationRepository smsNotificationRepository;
 	private final PushNotificationRepository pushNotificationRepository;
+	private final Executor dbReadExecutor;
 
+	@Autowired
 	public NotificationAdminService(NotificationRepository notificationRepository,
 			NotificationDeliveryRepository deliveryRepository, NotificationRecipientRepository recipientRepository,
 			NotificationTemplateRepository templateRepository, EmailTemplateRepository emailTemplateRepository,
 			EmailNotificationRepository emailNotificationRepository,
 			WhatsappTemplateRepository whatsappTemplateRepository, SmsTemplateRepository smsTemplateRepository,
 			PushTemplateRepository pushTemplateRepository, WhatsappNotificationRepository whatsappNotificationRepository,
-			SmsNotificationRepository smsNotificationRepository, PushNotificationRepository pushNotificationRepository) {
+			SmsNotificationRepository smsNotificationRepository, PushNotificationRepository pushNotificationRepository,
+			@Qualifier("maithilDbReadExecutor") Executor dbReadExecutor) {
 		this.notificationRepository = notificationRepository;
 		this.deliveryRepository = deliveryRepository;
 		this.recipientRepository = recipientRepository;
@@ -87,6 +94,7 @@ public class NotificationAdminService {
 		this.whatsappNotificationRepository = whatsappNotificationRepository;
 		this.smsNotificationRepository = smsNotificationRepository;
 		this.pushNotificationRepository = pushNotificationRepository;
+		this.dbReadExecutor = dbReadExecutor != null ? dbReadExecutor : Runnable::run;
 	}
 
 	public Page<NotificationAdminResponse> findNotifications(String status, String channel, String query, int page,
@@ -113,18 +121,44 @@ public class NotificationAdminService {
 	}
 
 	public NotificationStatsResponse getStats() {
+		var fPendingNotif = CompletableFuture.supplyAsync(
+				() -> notificationRepository.countByNotificationStatus(MaithilConstants.PENDING_STATUS), dbReadExecutor);
+		var fSentNotif = CompletableFuture.supplyAsync(
+				() -> notificationRepository.countByNotificationStatus(MaithilConstants.PROCESSED_STATUS), dbReadExecutor);
+		var fFailedNotif = CompletableFuture.supplyAsync(
+				() -> notificationRepository.countByNotificationStatus(MaithilConstants.FAILED_STATUS), dbReadExecutor);
+		var fPendingDlv = CompletableFuture.supplyAsync(
+				() -> deliveryRepository.countByStatus(MaithilConstants.PENDING_STATUS), dbReadExecutor);
+		var fSuccessDlv = CompletableFuture.supplyAsync(
+				() -> deliveryRepository.countByStatus(MaithilConstants.SUCCESS), dbReadExecutor);
+		var fDeadDlv = CompletableFuture.supplyAsync(
+				() -> deliveryRepository.countByStatus("DEAD_LETTER"), dbReadExecutor);
+		var fActiveTpl = CompletableFuture.supplyAsync(
+				() -> templateRepository.countByActive(Boolean.TRUE), dbReadExecutor);
+		var fPausedTpl = CompletableFuture.supplyAsync(
+				() -> templateRepository.countByActive(Boolean.FALSE), dbReadExecutor);
+		var fStatusGroup = CompletableFuture.supplyAsync(
+				notificationRepository::countByStatusGroup, dbReadExecutor);
+		var fDeliveryGroup = CompletableFuture.supplyAsync(
+				deliveryRepository::countByStatusGroup, dbReadExecutor);
+		var fChannelGroup = CompletableFuture.supplyAsync(
+				notificationRepository::countByChannelGroup, dbReadExecutor);
+
+		CompletableFuture.allOf(fPendingNotif, fSentNotif, fFailedNotif, fPendingDlv, fSuccessDlv,
+				fDeadDlv, fActiveTpl, fPausedTpl, fStatusGroup, fDeliveryGroup, fChannelGroup).join();
+
 		NotificationStatsResponse response = new NotificationStatsResponse();
-		response.setPendingNotifications(notificationRepository.countByNotificationStatus(MaithilConstants.PENDING_STATUS));
-		response.setSentNotifications(notificationRepository.countByNotificationStatus(MaithilConstants.PROCESSED_STATUS));
-		response.setFailedNotifications(notificationRepository.countByNotificationStatus(MaithilConstants.FAILED_STATUS));
-		response.setPendingDeliveries(deliveryRepository.countByStatus(MaithilConstants.PENDING_STATUS));
-		response.setSuccessDeliveries(deliveryRepository.countByStatus(MaithilConstants.SUCCESS));
-		response.setDeadLetterDeliveries(deliveryRepository.countByStatus("DEAD_LETTER"));
-		response.setActiveTemplates(templateRepository.countByActive(Boolean.TRUE));
-		response.setPausedTemplates(templateRepository.countByActive(Boolean.FALSE));
-		response.setNotificationStatus(notificationRepository.countByStatusGroup());
-		response.setDeliveryStatus(deliveryRepository.countByStatusGroup());
-		response.setChannelVolume(notificationRepository.countByChannelGroup());
+		response.setPendingNotifications(fPendingNotif.join());
+		response.setSentNotifications(fSentNotif.join());
+		response.setFailedNotifications(fFailedNotif.join());
+		response.setPendingDeliveries(fPendingDlv.join());
+		response.setSuccessDeliveries(fSuccessDlv.join());
+		response.setDeadLetterDeliveries(fDeadDlv.join());
+		response.setActiveTemplates(fActiveTpl.join());
+		response.setPausedTemplates(fPausedTpl.join());
+		response.setNotificationStatus(fStatusGroup.join());
+		response.setDeliveryStatus(fDeliveryGroup.join());
+		response.setChannelVolume(fChannelGroup.join());
 		return response;
 	}
 

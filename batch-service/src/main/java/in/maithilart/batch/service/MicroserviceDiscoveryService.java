@@ -6,9 +6,12 @@ import in.maithilart.batch.dto.response.MicroserviceBeansResponse;
 import in.maithilart.batch.dto.response.MicroserviceInfoResponse;
 import in.maithilart.batch.exception.ResourceNotFoundException;
 import in.maithilart.common.batch.BatchBeanDescriptor;
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.dto.MaithilResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -20,6 +23,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Executor;
 
 @Service
 public class MicroserviceDiscoveryService {
@@ -28,13 +32,18 @@ public class MicroserviceDiscoveryService {
 
     private final MicroserviceRegistryProperties registry;
     private final RestTemplate restTemplate;
+    private final Executor httpIoExecutor;
 
     @Value("${internal.secret}")
     private String internalSecret;
 
-    public MicroserviceDiscoveryService(MicroserviceRegistryProperties registry, RestTemplate batchRestTemplate) {
+    @Autowired
+    public MicroserviceDiscoveryService(MicroserviceRegistryProperties registry,
+                                        RestTemplate batchRestTemplate,
+                                        @Qualifier("maithilHttpIoExecutor") Executor httpIoExecutor) {
         this.registry = registry;
         this.restTemplate = batchRestTemplate;
+        this.httpIoExecutor = httpIoExecutor != null ? httpIoExecutor : Runnable::run;
     }
 
     public List<MicroserviceInfoResponse> listMicroservices() {
@@ -45,6 +54,33 @@ public class MicroserviceDiscoveryService {
                         s.getBaseUrl(),
                         s.getInternalPath(),
                         s.buildExecuteUrl()))
+                .toList();
+    }
+
+    public List<MicroserviceBeansResponse> discoverAllBeans() {
+        List<MicroserviceTarget> targets = registry.getServices();
+        List<MaithilAsyncUtils.TaskOutcome<MicroserviceTarget, MicroserviceBeansResponse>> outcomes =
+                MaithilAsyncUtils.fanOutCollect(
+                        targets,
+                        target -> discoverBeans(target.getServiceId()),
+                        httpIoExecutor,
+                        6000L
+                );
+        return outcomes.stream()
+                .map(outcome -> {
+                    if (outcome.isSuccess() && outcome.result() != null) {
+                        return outcome.result();
+                    }
+                    MicroserviceTarget target = outcome.item();
+                    String errMsg = outcome.error() != null ? outcome.error().getMessage() : "Discovery timed out";
+                    return new MicroserviceBeansResponse(
+                            target.getServiceId(),
+                            target.getDisplayName(),
+                            false,
+                            errMsg,
+                            Collections.emptyList()
+                    );
+                })
                 .toList();
     }
 

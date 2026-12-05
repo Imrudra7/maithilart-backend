@@ -3,13 +3,17 @@ package in.maithilart.inventory.watcher;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.MicroserviceNameProvider;
 import in.maithilart.common.dto.DeliveryRecord;
@@ -30,16 +34,28 @@ public class InventoryWatcher {
     private final MicroserviceNameProvider microserviceNameProvider;
     private final Messenger messenger;
     private final IInventoryService inventoryService;
+    private final Executor dbWorkerExecutor;
 
     public InventoryWatcher(
             MaithilEventPoller eventPoller,
             Messenger messenger,
             MicroserviceNameProvider microserviceNameProvider,
             IInventoryService inventoryService) {
+        this(eventPoller, messenger, microserviceNameProvider, inventoryService, Runnable::run);
+    }
+
+    @Autowired
+    public InventoryWatcher(
+            MaithilEventPoller eventPoller,
+            Messenger messenger,
+            MicroserviceNameProvider microserviceNameProvider,
+            IInventoryService inventoryService,
+            @Qualifier("maithilDbReadExecutor") Executor dbWorkerExecutor) {
         this.eventPoller = eventPoller;
         this.microserviceNameProvider = microserviceNameProvider;
         this.messenger = messenger;
         this.inventoryService = inventoryService;
+        this.dbWorkerExecutor = dbWorkerExecutor != null ? dbWorkerExecutor : Runnable::run;
     }
 
     @Scheduled(fixedDelay = 3000)
@@ -50,7 +66,8 @@ public class InventoryWatcher {
             return;
         }
 
-        for (DeliveryRecord delivery : deliveries) {
+        // Preserve strict per-entity ordering while processing independent entities concurrently
+        MaithilAsyncUtils.runKeyStriped(deliveries, this::deliveryStripeKey, delivery -> {
             try {
                 process(delivery);
                 eventPoller.markSuccess(delivery.getDeliveryId());
@@ -59,7 +76,14 @@ public class InventoryWatcher {
                         delivery.getDeliveryId(), delivery.getEventType(), ex.getMessage(), ex);
                 eventPoller.markFailed(delivery, ex.getMessage(), ex);
             }
+        }, dbWorkerExecutor, 10000L);
+    }
+
+    private String deliveryStripeKey(DeliveryRecord delivery) {
+        if (delivery.getEntityId() != null) {
+            return delivery.getEntityId().toString();
         }
+        return delivery.getDeliveryId() != null ? delivery.getDeliveryId().toString() : "default";
     }
 
     private void process(DeliveryRecord delivery) {

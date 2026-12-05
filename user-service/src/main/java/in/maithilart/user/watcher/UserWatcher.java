@@ -4,10 +4,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.MicroserviceNameProvider;
 import in.maithilart.common.dto.DeliveryRecord;
@@ -23,35 +27,47 @@ public class UserWatcher {
 	private final MaithilEventPoller eventPoller;
 	private final MicroserviceNameProvider microserviceNameProvider;
 	private final Messenger messenger;
+	private final Executor dbWorkerExecutor;
 
 	public UserWatcher(UserProfileRepository profileRepository, MaithilEventPoller eventPoller, Messenger messenger,
 			MicroserviceNameProvider microserviceNameProvider) {
+		this(profileRepository, eventPoller, messenger, microserviceNameProvider, Runnable::run);
+	}
+
+	@Autowired
+	public UserWatcher(UserProfileRepository profileRepository, MaithilEventPoller eventPoller, Messenger messenger,
+			MicroserviceNameProvider microserviceNameProvider,
+			@Qualifier("maithilDbReadExecutor") Executor dbWorkerExecutor) {
 		super();
 		this.profileRepository = profileRepository;
 		this.eventPoller = eventPoller;
 		this.microserviceNameProvider = microserviceNameProvider;
 		this.messenger = messenger;
+		this.dbWorkerExecutor = dbWorkerExecutor != null ? dbWorkerExecutor : Runnable::run;
 	}
 
 	@Scheduled(fixedDelay = 5000)
 	public void poll() {
-		System.out.println(microserviceNameProvider.getMicroservicename() + " Watching 👀⌚⌚⌚");
 		List<DeliveryRecord> deliveries = eventPoller
 				.pollPendingDeliveries(microserviceNameProvider.getMicroservicename(), 50);
-		if (null != deliveries && !deliveries.isEmpty()) {
-			System.out.println("👀👀👁️👁️Event Found: " + deliveries);
+		if (deliveries == null || deliveries.isEmpty()) {
+			return;
 		}
-		for (DeliveryRecord delivery : deliveries) {
-
+		MaithilAsyncUtils.runKeyStriped(deliveries, this::deliveryStripeKey, delivery -> {
 			try {
 				process(delivery);
 				eventPoller.markSuccess(delivery.getDeliveryId());
-
 			} catch (Exception ex) {
-				eventPoller.markFailed(delivery, ex.getMessage(),ex);
+				eventPoller.markFailed(delivery, ex.getMessage(), ex);
 			}
+		}, dbWorkerExecutor, 8000L);
+	}
 
+	private String deliveryStripeKey(DeliveryRecord delivery) {
+		if (delivery.getEntityId() != null) {
+			return delivery.getEntityId().toString();
 		}
+		return delivery.getDeliveryId() != null ? delivery.getDeliveryId().toString() : "default";
 	}
 
 	private void process(DeliveryRecord delivery) {

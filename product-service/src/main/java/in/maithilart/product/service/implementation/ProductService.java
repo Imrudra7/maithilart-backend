@@ -1,6 +1,7 @@
 package in.maithilart.product.service.implementation;
 
 import in.maithilart.common.annotation.PublishMaithilEvent;
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.product.cache.ProductCacheManager;
 import in.maithilart.product.client.InventoryClient;
@@ -12,6 +13,8 @@ import in.maithilart.product.service.IProductService;
 import in.maithilart.product.service.dac.DACProductDomain;
 import in.maithilart.product.util.ProductEventMetadataProvider;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,23 +25,34 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
 public class ProductService implements IProductService {
 
+	private static final int STOCK_FETCH_CHUNK_SIZE = 150;
+
 	private final InventoryClient inventoryClient;
 	private final DACProductDomain dacProductDomain;
 	private final ProductEventMetadataProvider eventMetadataProvider;
 	private final ProductCacheManager productCacheManager;
+	private final Executor internalIoExecutor;
 
-	// Constructor Injection
 	public ProductService(InventoryClient inventoryClient, DACProductDomain dacProductDomain,
 			ProductEventMetadataProvider eventMetadataProvider, ProductCacheManager productCacheManager) {
+		this(inventoryClient, dacProductDomain, eventMetadataProvider, productCacheManager, Runnable::run);
+	}
+
+	@Autowired
+	public ProductService(InventoryClient inventoryClient, DACProductDomain dacProductDomain,
+			ProductEventMetadataProvider eventMetadataProvider, ProductCacheManager productCacheManager,
+			@Qualifier("maithilInternalIoExecutor") Executor internalIoExecutor) {
 		this.inventoryClient = inventoryClient;
 		this.dacProductDomain = dacProductDomain;
 		this.eventMetadataProvider = eventMetadataProvider;
 		this.productCacheManager = productCacheManager;
+		this.internalIoExecutor = internalIoExecutor != null ? internalIoExecutor : Runnable::run;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.PRODUCT_CREATED_EVENT, entityType = MaithilConstants.ENTITY_PRODUCT, entityIdField = "id", correlationIdField = "id")
@@ -110,7 +124,27 @@ public class ProductService implements IProductService {
 		}
 
 		if (!cacheMissIds.isEmpty()) {
-			List<InventoryResponse> stocks = inventoryClient.getBulkStocks(cacheMissIds).getData();
+			List<InventoryResponse> stocks;
+			if (cacheMissIds.size() <= STOCK_FETCH_CHUNK_SIZE) {
+				stocks = inventoryClient.getBulkStocks(cacheMissIds).getData();
+			} else {
+				List<List<UUID>> chunks = new ArrayList<>();
+				for (int i = 0; i < cacheMissIds.size(); i += STOCK_FETCH_CHUNK_SIZE) {
+					chunks.add(cacheMissIds.subList(i, Math.min(cacheMissIds.size(), i + STOCK_FETCH_CHUNK_SIZE)));
+				}
+				List<MaithilAsyncUtils.TaskOutcome<List<UUID>, List<InventoryResponse>>> outcomes =
+						MaithilAsyncUtils.fanOutCollect(
+								chunks,
+								chunk -> inventoryClient.getBulkStocks(chunk).getData(),
+								internalIoExecutor,
+								6000L);
+				stocks = new ArrayList<>();
+				for (var outcome : outcomes) {
+					if (outcome.isSuccess() && outcome.result() != null) {
+						stocks.addAll(outcome.result());
+					}
+				}
+			}
 			if (stocks != null) {
 				for (InventoryResponse stock : stocks) {
 					if (stock != null && stock.getVariantId() != null) {
@@ -290,15 +324,36 @@ public class ProductService implements IProductService {
 		if (productIds == null || productIds.isEmpty()) {
 			return Collections.emptyList();
 		}
-		List<ProductResponse> responses = new ArrayList<>();
-		for (UUID u : productIds.stream().filter(java.util.Objects::nonNull).distinct().toList()) {
+		List<UUID> distinctIds = productIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+		if (distinctIds.isEmpty()) {
+			return Collections.emptyList();
+		}
+		List<ProductResponse> responses = new ArrayList<>(distinctIds.size());
+		if (distinctIds.size() == 1) {
 			try {
-				ProductResponse prod = dacProductDomain.getActiveProductById(u);
+				ProductResponse prod = dacProductDomain.getActiveProductById(distinctIds.get(0));
 				if (prod != null) {
 					responses.add(prod);
 				}
 			} catch (Exception ex) {
 				// Skip missing/inactive product cleanly when enriching bulk requests (e.g., Cart)
+			}
+		} else {
+			List<MaithilAsyncUtils.TaskOutcome<UUID, ProductResponse>> outcomes = MaithilAsyncUtils.fanOutCollect(
+					distinctIds,
+					id -> {
+						try {
+							return dacProductDomain.getActiveProductById(id);
+						} catch (Exception ex) {
+							return null;
+						}
+					},
+					internalIoExecutor,
+					5000L);
+			for (var outcome : outcomes) {
+				if (outcome.isSuccess() && outcome.result() != null) {
+					responses.add(outcome.result());
+				}
 			}
 		}
 		populateRealQuantitiesBulk(responses);

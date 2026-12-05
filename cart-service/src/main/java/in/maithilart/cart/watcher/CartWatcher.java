@@ -2,11 +2,15 @@ package in.maithilart.cart.watcher;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import in.maithilart.cart.service.ICartService;
+import in.maithilart.common.concurrency.MaithilAsyncUtils;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.MicroserviceNameProvider;
 import in.maithilart.common.dto.DeliveryRecord;
@@ -21,34 +25,40 @@ public class CartWatcher {
 	private final MicroserviceNameProvider microserviceNameProvider;
 	private final Messenger messenger;
 	private final ICartService cartService;
+	private final Executor internalIoExecutor;
 
+	@Autowired
 	public CartWatcher(MaithilEventPoller eventPoller, Messenger messenger,
-			MicroserviceNameProvider microserviceNameProvider, ICartService cartService) {
+			MicroserviceNameProvider microserviceNameProvider, ICartService cartService,
+			@Qualifier("maithilInternalIoExecutor") Executor internalIoExecutor) {
 		this.eventPoller = eventPoller;
 		this.microserviceNameProvider = microserviceNameProvider;
 		this.messenger = messenger;
 		this.cartService = cartService;
+		this.internalIoExecutor = internalIoExecutor != null ? internalIoExecutor : Runnable::run;
 	}
 
 	@Scheduled(fixedDelay = 3000)
 	public void poll() {
-		System.out.println(microserviceNameProvider.getMicroservicename() + " Watching 👀⌚⌚⌚");
 		List<DeliveryRecord> deliveries = eventPoller
 				.pollPendingDeliveries(microserviceNameProvider.getMicroservicename(), 50);
-		if (null != deliveries && !deliveries.isEmpty()) {
-			System.out.println("👀👀👁️👁️Event Found: " + deliveries);
+		if (deliveries == null || deliveries.isEmpty()) {
+			return;
 		}
-		for (DeliveryRecord delivery : deliveries) {
-
-			try {
-				process(delivery);
-				eventPoller.markSuccess(delivery.getDeliveryId());
-
-			} catch (Exception ex) {
-				eventPoller.markFailed(delivery, ex.getMessage(),ex);
-			}
-
-		}
+		MaithilAsyncUtils.runKeyStriped(
+				deliveries,
+				d -> d.getEntityId() != null ? d.getEntityId().toString()
+						: (d.getDeliveryId() != null ? d.getDeliveryId().toString() : "default"),
+				delivery -> {
+					try {
+						process(delivery);
+						eventPoller.markSuccess(delivery.getDeliveryId());
+					} catch (Exception ex) {
+						eventPoller.markFailed(delivery, ex.getMessage(), ex);
+					}
+				},
+				internalIoExecutor,
+				10000L);
 	}
 
 	private void process(DeliveryRecord delivery) {
