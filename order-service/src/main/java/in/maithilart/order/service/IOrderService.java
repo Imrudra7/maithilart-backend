@@ -28,6 +28,8 @@ public interface IOrderService {
 
 	OrderResponse getInternalOrder(UUID orderId);
 
+	OrderResponse getAdminOrder(UUID orderId);
+
 	List<OrderResponse> getAdminOrders(String userId);
 
 }

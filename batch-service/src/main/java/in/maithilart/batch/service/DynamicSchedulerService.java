@@ -11,6 +11,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -106,6 +107,7 @@ public class DynamicSchedulerService {
         }
     }
 
+    @Transactional
     public synchronized void pauseSchedule(Long scheduleId) {
         scheduleRepo.findById(scheduleId).ifPresent(s -> {
             s.setIsEnabled(false);
@@ -115,6 +117,7 @@ public class DynamicSchedulerService {
         });
     }
 
+    @Transactional
     public synchronized void resumeSchedule(Long scheduleId) {
         scheduleRepo.findById(scheduleId).ifPresent(s -> {
             s.setIsEnabled(true);
@@ -124,6 +127,7 @@ public class DynamicSchedulerService {
         });
     }
 
+    @Transactional
     public synchronized int pauseAllSchedules() {
         List<JobSchedule> enabledSchedules = scheduleRepo.findByIsEnabledTrue();
         for (JobSchedule schedule : enabledSchedules) {

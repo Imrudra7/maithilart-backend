@@ -6,6 +6,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import in.maithilart.common.constants.MaithilConstants;
+import in.maithilart.common.exception.MaithilException;
 import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,13 +47,14 @@ public class ImageService {
         return uploadResult.get("secure_url").toString(); 
     }
 
-    private void validateImage(MultipartFile file) throws IOException {
+    private void validateImage(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new IOException("Image file is required.");
+            throw new MaithilException(MaithilConstants.INVALID_REQUEST, "Image file is required.");
         }
 
         if (file.getSize() > maxImageSizeBytes) {
-            throw new IOException("Image file size must be less than " + toMb(maxImageSizeBytes) + " MB.");
+            throw new MaithilException(MaithilConstants.INVALID_REQUEST,
+                    "Image file size must be less than " + toMb(maxImageSizeBytes) + " MB.");
         }
 
         String contentType = file.getContentType();
@@ -61,7 +64,8 @@ public class ImageService {
                 .toList();
 
         if (contentType == null || !allowedTypes.contains(contentType.toLowerCase())) {
-            throw new IOException("Only JPG, PNG, and WEBP image files are allowed.");
+            throw new MaithilException(MaithilConstants.INVALID_REQUEST,
+                    "Only JPG, PNG, and WEBP image files are allowed.");
         }
     }
 

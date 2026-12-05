@@ -64,14 +64,17 @@ public class JobScheduleService {
         return mapToResponse(schedule);
     }
 
+    @Transactional
     public void pauseSchedule(Long scheduleId) {
         dynamicScheduler.pauseSchedule(scheduleId);
     }
 
+    @Transactional
     public void resumeSchedule(Long scheduleId) {
         dynamicScheduler.resumeSchedule(scheduleId);
     }
 
+    @Transactional
     public int pauseAllSchedules() {
         return dynamicScheduler.pauseAllSchedules();
     }

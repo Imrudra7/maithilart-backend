@@ -19,7 +19,8 @@ $funcScripts = @(
     "01-functionality\test-payment-webhooks.mjs",
     "01-functionality\test-e2e-buying-journey.mjs",
     "01-functionality\test-notifications-preferences.mjs",
-    "01-functionality\test-microservices-and-batch.mjs"
+    "01-functionality\test-microservices-and-batch.mjs",
+    "01-functionality\test-remaining-apis-and-db.mjs"
 )
 
 $resilScripts = @(

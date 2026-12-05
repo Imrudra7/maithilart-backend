@@ -78,7 +78,7 @@ public class PaymentAdminService {
 
 	@org.springframework.transaction.annotation.Transactional
 	public PaymentResponse refundPayment(UUID paymentId, BigDecimal amount, String reason) {
-		PaymentTransaction payment = paymentTransactionRepository.findById(paymentId)
+		PaymentTransaction payment = paymentTransactionRepository.findLockedByPaymentId(paymentId)
 				.orElseThrow(() -> new MaithilException(MaithilConstants.PAYMENT_NOT_FOUND, "Payment not found"));
 
 		if (!MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())) {
@@ -86,12 +86,24 @@ public class PaymentAdminService {
 					"Only successful payments can be refunded");
 		}
 
+		BigDecimal alreadyRefunded = paymentRefundRepository.findByPaymentId(paymentId).stream()
+				.filter(r -> !"FAILED".equalsIgnoreCase(r.getStatus()))
+				.map(PaymentRefund::getAmount)
+				.filter(a -> a != null)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+
+		BigDecimal remainingRefundable = payment.getAmount().subtract(alreadyRefunded);
+		if (remainingRefundable.compareTo(BigDecimal.ZERO) <= 0) {
+			throw new MaithilException(MaithilConstants.INVALID_REQUEST,
+					"Payment has already been fully refunded");
+		}
+
 		BigDecimal refundAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0)
 				? amount
-				: payment.getAmount();
-		if (refundAmount.compareTo(payment.getAmount()) > 0) {
+				: remainingRefundable;
+		if (refundAmount.compareTo(remainingRefundable) > 0) {
 			throw new MaithilException(MaithilConstants.INVALID_REQUEST,
-					"Refund amount cannot exceed payment amount");
+					"Refund amount exceeds remaining refundable balance");
 		}
 
 		PaymentRefund refund = new PaymentRefund();
@@ -102,7 +114,7 @@ public class PaymentAdminService {
 		refund.setReason(StringUtils.hasText(reason) ? reason.trim() : "Customer order refund");
 		paymentRefundRepository.save(refund);
 
-		if (refundAmount.compareTo(payment.getAmount()) == 0) {
+		if (alreadyRefunded.add(refundAmount).compareTo(payment.getAmount()) >= 0) {
 			payment.setStatus(MaithilConstants.ORDER_STATUS_REFUNDED);
 			paymentTransactionRepository.save(payment);
 		}

@@ -12,6 +12,7 @@ import in.maithilart.common.dto.MaithilResponse;
 import in.maithilart.product.dto.CategoryRequest;
 import in.maithilart.product.dto.CategoryResponse;
 import in.maithilart.product.service.ICategoryService;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/product/api")
@@ -27,7 +28,7 @@ public class CategoryController {
     @PostMapping("/admin/category/create")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<MaithilResponse<CategoryResponse>> createCategory(
-            @RequestBody CategoryRequest request) {
+            @Valid @RequestBody CategoryRequest request) {
 
         return ResponseEntity.ok(
                 MaithilResponse.success(
@@ -71,7 +72,7 @@ public class CategoryController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<MaithilResponse<CategoryResponse>> updateCategory(
             @PathVariable UUID id,
-            @RequestBody CategoryRequest request) {
+            @Valid @RequestBody CategoryRequest request) {
 
         return ResponseEntity.ok(
                 MaithilResponse.success(

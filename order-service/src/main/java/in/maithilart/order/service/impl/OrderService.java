@@ -64,8 +64,21 @@ public class OrderService implements IOrderService {
 			MaithilConstants.ORDER_PAYMENT_PENDING,
 			MaithilConstants.ORDER_CONFIRMED, MaithilConstants.ORDER_PROCESSING, MaithilConstants.ORDER_PACKED,
 			MaithilConstants.ORDER_SHIPPED, MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT,
+			MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY,
 			MaithilConstants.ORDER_DELIVERED, MaithilConstants.ORDER_CANCELLED,
 			MaithilConstants.ORDER_PAYMENT_FAILED);
+
+	private static final Map<String, Integer> ORDER_FLOW_RANK = Map.ofEntries(
+			Map.entry(String.valueOf(MaithilConstants.ORDER_CREATED), 0),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_PAYMENT_PENDING), 0),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_PAYMENT_FAILED), 0),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_CONFIRMED), 1),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_PROCESSING), 2),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_PACKED), 3),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_SHIPPED), 4),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT), 5),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY), 5),
+			Map.entry(String.valueOf(MaithilConstants.ORDER_DELIVERED), 6));
 
 	private final OrderRepository orderRepository;
 
@@ -190,6 +203,8 @@ public class OrderService implements IOrderService {
 		}
 
 		if (MaithilConstants.ORDER_SHIPPED.equals(order.getStatus())
+				|| MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT.equals(order.getStatus())
+				|| MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY.equals(order.getStatus())
 				|| MaithilConstants.ORDER_DELIVERED.equals(order.getStatus())) {
 
 			throw new MaithilException(MaithilConstants.FAILED_STATUS,
@@ -738,6 +753,24 @@ public class OrderService implements IOrderService {
 		}
 
 		boolean statusChanged = !Objects.equals(order.getStatus(), status);
+		if (statusChanged) {
+			if (MaithilConstants.ORDER_DELIVERED.equals(order.getStatus())) {
+				throw new MaithilException(MaithilConstants.FAILED_STATUS,
+						"Delivered orders cannot transition to " + status);
+			}
+			if (MaithilConstants.ORDER_CANCELLED.equals(order.getStatus())
+					&& !MaithilConstants.ORDER_PAYMENT_FAILED.equals(status)) {
+				throw new MaithilException(MaithilConstants.FAILED_STATUS,
+						"Cancelled orders cannot reopen to " + status);
+			}
+			Integer currentRank = ORDER_FLOW_RANK.get(order.getStatus());
+			Integer nextRank = ORDER_FLOW_RANK.get(status);
+			if (currentRank != null && nextRank != null && nextRank < currentRank) {
+				throw new MaithilException(MaithilConstants.FAILED_STATUS,
+						"Order cannot move backward from " + order.getStatus() + " to " + status);
+			}
+		}
+
 		boolean paymentChanged = paymentStatus != null && !paymentStatus.isBlank()
 				&& !Objects.equals(order.getPaymentStatus(), paymentStatus);
 
@@ -753,11 +786,29 @@ public class OrderService implements IOrderService {
 		Order saved = orderRepository.save(order);
 		OrderResponse updatedResponse = getOrder(orderId, saved.getUserId().toString());
 
+		if (statusChanged && MaithilConstants.ORDER_CANCELLED.equals(status)) {
+			releaseOrderInventorySafely(orderId, updatedResponse.getItems());
+		}
+
 		if (statusChanged) {
 			orderEventBridge.publishOrderStatusUpdated(updatedResponse, saved, buildPrincipalMetadata());
 		}
 
 		return updatedResponse;
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public OrderResponse getAdminOrder(UUID orderId) {
+		Order order = orderRepository.findById(orderId).orElseThrow(
+				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
+
+		OrderAddress address = orderAddressRepository.findByOrderId(orderId).orElseThrow(
+				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND));
+
+		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
+
+		return buildOrderResponse(order, address, orderItems, true);
 	}
 
 	@Override

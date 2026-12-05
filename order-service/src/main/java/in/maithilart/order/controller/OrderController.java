@@ -84,6 +84,14 @@ public class OrderController {
 				MaithilConstants.ORDERS_FETCHED_MESSAGE, response));
 	}
 
+	@GetMapping("/admin/{orderId}")
+	public ResponseEntity<MaithilResponse<OrderResponse>> getAdminOrder(@PathVariable UUID orderId) {
+		OrderResponse response = orderService.getAdminOrder(orderId);
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.ORDER_FETCHED_EVENT,
+				MaithilConstants.ORDER_FETCHED_MESSAGE, response));
+	}
+
 	/**
 	 * Get Order By Id
 	 */

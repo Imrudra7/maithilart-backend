@@ -41,23 +41,24 @@ public class RefreshTokenService implements ITokenService {
     }
 
     @Override
+    @Transactional(noRollbackFor = SecurityException.class)
     public RefreshToken validate(String tokenValue) {
 
     	log.debug("Validating refresh token");
         RefreshToken token = repository.findByToken(tokenValue)
-                .orElseThrow(() -> new RuntimeException("Invalid refresh token"));
+                .orElseThrow(() -> new SecurityException("Invalid refresh token"));
     	log.debug("Refresh token exists");
 
         if (token.isRevoked()) {
         	// 🚨 REUSE ATTACK DETECTED
             repository
                     .revokeAllByUserId(token.getUserId());
-            throw new RuntimeException("Refresh token revoked");
+            throw new SecurityException("Refresh token revoked");
         }
     	log.debug("Refresh token is not revoked");
 
         if (token.getExpiresAt().isBefore(Instant.now())) {
-            throw new RuntimeException("Refresh token expired");
+            throw new SecurityException("Refresh token expired");
         }
     	log.debug("Refresh token is not expired");
 

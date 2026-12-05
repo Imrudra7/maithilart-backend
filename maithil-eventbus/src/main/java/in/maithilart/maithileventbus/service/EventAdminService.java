@@ -151,6 +151,10 @@ public class EventAdminService {
 	public EventDeliveryResponse retryDelivery(UUID deliveryId) {
 		CommunicatorDelivery delivery = deliveryRepository.findById(deliveryId)
 				.orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND, "Delivery not found"));
+		if ("SUCCESS".equalsIgnoreCase(delivery.getStatus())) {
+			throw new MaithilException(MaithilConstants.INVALID_REQUEST,
+					"Successful delivery cannot be retried");
+		}
 		delivery.setStatus("PENDING");
 		delivery.setNextRetryAt(Instant.now());
 		delivery.setErrorMessage(null);
