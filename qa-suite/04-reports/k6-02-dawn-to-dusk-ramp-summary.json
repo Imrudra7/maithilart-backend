@@ -1,0 +1,152 @@
+{
+    "metrics": {
+        "iteration_duration": {
+            "avg": 2255.8514378163777,
+            "min": 529.5699,
+            "med": 1650.6341,
+            "max": 10587.5127,
+            "p(90)": 4308.22858,
+            "p(95)": 4520.64693
+        },
+        "vus_max": {
+            "value": 200,
+            "min": 200,
+            "max": 200
+        },
+        "vus": {
+            "value": 2,
+            "min": 2,
+            "max": 200
+        },
+        "http_reqs": {
+            "rate": 99.24109837333114,
+            "count": 6098
+        },
+        "http_req_duration": {
+            "avg": 654.038081633323,
+            "min": 8.3467,
+            "med": 35.45075,
+            "max": 10069.8273,
+            "p(90)": 2610.9137800000017,
+            "p(95)": 3629.34708,
+            "thresholds": {
+                "p(95)<2500": true
+            }
+        },
+        "data_received": {
+            "rate": 141797.70914211552,
+            "count": 8712947
+        },
+        "iterations": {
+            "count": 2015,
+            "rate": 32.79285228308663
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 6098,
+            "thresholds": {
+                "rate<0.05": false
+            },
+            "value": 0
+        },
+        "http_req_sending": {
+            "avg": 0.016911643161692354,
+            "min": 0,
+            "med": 0,
+            "max": 10.093,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_duration{expected_response:true}": {
+            "min": 8.3467,
+            "med": 35.45075,
+            "max": 10069.8273,
+            "p(90)": 2610.9137800000017,
+            "p(95)": 3629.34708,
+            "avg": 654.038081633323
+        },
+        "http_req_waiting": {
+            "max": 10067.5021,
+            "p(90)": 2606.8905700000014,
+            "p(95)": 3624.3337899999997,
+            "avg": 650.2907554444092,
+            "min": 7.236,
+            "med": 31.618000000000002
+        },
+        "http_req_receiving": {
+            "avg": 3.730414545752695,
+            "min": 0,
+            "med": 2.45315,
+            "max": 162.8912,
+            "p(90)": 5.75894,
+            "p(95)": 8.764129999999996
+        },
+        "http_req_blocked": {
+            "avg": 0.04553214168579859,
+            "min": 0,
+            "med": 0,
+            "max": 15.1267,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "checks": {
+            "passes": 6097,
+            "fails": 0,
+            "value": 1
+        },
+        "http_req_tls_handshaking": {
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "max": 0,
+            "p(90)": 0,
+            "p(95)": 0
+        },
+        "http_req_connecting": {
+            "med": 0,
+            "max": 15.1267,
+            "p(90)": 0,
+            "p(95)": 0,
+            "avg": 0.037459740898655274,
+            "min": 0
+        },
+        "data_sent": {
+            "rate": 10151.723153477655,
+            "count": 623786
+        }
+    },
+    "setup_data": {
+        "slugs": [
+            "honey-singh-21c70"
+        ]
+    },
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+                "cat list 200": {
+                    "name": "cat list 200",
+                    "path": "::cat list 200",
+                    "id": "9373c2c3127182cfb4e861351ca8ca19",
+                    "passes": 2058,
+                    "fails": 0
+                },
+                "catalog all 200": {
+                    "id": "57abd2bfe8499b0610e9a040b423fea6",
+                    "passes": 2022,
+                    "fails": 0,
+                    "name": "catalog all 200",
+                    "path": "::catalog all 200"
+                },
+                "detail 200": {
+                    "id": "981c52cabeb9f59acfcea75637140716",
+                    "passes": 2017,
+                    "fails": 0,
+                    "name": "detail 200",
+                    "path": "::detail 200"
+                }
+            }
+    }
+}
