@@ -23,6 +23,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 	private final RateLimitKeyGenerator keyGenerator;
 	private final RateLimitService rateLimitService;
 	private static final List<String> EXCLUDED_PATHS = List.of("/actuator", "/v3/api-docs", "/swagger-ui");
+	private static final List<String> AUTH_STRICT_PATHS = List.of("/auth/login", "/auth/admin/login", "/auth/register");
 
 	public RateLimitFilter(RateLimitKeyGenerator keyGenerator, RateLimitService rateLimitService) {
 		this.keyGenerator = keyGenerator;
@@ -34,17 +35,22 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 	public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
 
 		String path = exchange.getRequest().getURI().getPath();
-		log.info("path: " + path);
+		log.debug("RateLimitFilter path={}", path);
 		if (EXCLUDED_PATHS.stream().anyMatch(path::startsWith)) {
 			return chain.filter(exchange);
 		}
 
 		String key = keyGenerator.generate(exchange);
-		log.info("key="+key);
-		if (rateLimitService.isAllowed(key)) {
-			log.info("ALLOWED");
+		boolean isStrictAuth = AUTH_STRICT_PATHS.stream().anyMatch(path::equals);
+		boolean allowed = isStrictAuth
+				? rateLimitService.isAuthAllowed("auth:" + path + ":" + key)
+				: rateLimitService.isAllowed(key);
+
+		if (allowed) {
 			return chain.filter(exchange);
 		}
+
+		log.warn("Rate limit exceeded for path={} key={}", path, key);
 
 		exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
 		exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);

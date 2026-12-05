@@ -6,7 +6,7 @@ public class UpdateCartItemRequest {
 
 	private UUID cartId;
 	private UUID cartItemId;
-	private String method; // Increase -- Decrease 
+	private String method; // MaithilConstants.CART_INCREASE_ITEM or MaithilConstants.CART_DECREASE_ITEM
 
 	public UUID getCartId() {
 		return cartId;

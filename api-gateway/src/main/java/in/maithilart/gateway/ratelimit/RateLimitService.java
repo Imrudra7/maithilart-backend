@@ -24,14 +24,21 @@ public class RateLimitService {
 	}
 
 	public boolean isAllowed(String key) {
+		return isAllowed(key, properties.getMaxRequests(), properties.getWindow());
+	}
+
+	public boolean isAuthAllowed(String key) {
+		return isAllowed(key, properties.getAuthMaxRequests(), properties.getAuthWindow());
+	}
+
+	public boolean isAllowed(String key, long maxRequests, long windowSeconds) {
+		long safeWindow = Math.max(1L, windowSeconds);
 		long count = cacheManager.increment(key);
-		log.info("Key   -   count");
-		log.info(key + "   -   " + count);
+		log.debug("Rate limit check key={} count={} limit={}", key, count, maxRequests);
 		if (count == 1) {
-			cacheManager.expire(key, Duration.ofMinutes(properties.getWindow()));
+			cacheManager.expire(key, Duration.ofSeconds(safeWindow));
 		}
 
-		return count <= properties.getMaxRequests();
-
+		return count <= maxRequests;
 	}
 }

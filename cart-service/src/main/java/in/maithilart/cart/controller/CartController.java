@@ -19,6 +19,7 @@ import in.maithilart.cart.util.CartCurrentUserProvider;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.dto.MaithilResponse;
 import in.maithilart.common.security.MaithilPrincipal;
+import jakarta.validation.Valid;
 
 @RequestMapping("/cart/api")
 @RestController
@@ -43,7 +44,7 @@ public class CartController {
 	}
 
 	@PostMapping
-	public ResponseEntity<MaithilResponse<CartResponse>> addToCart(@RequestBody AddCartItemRequest request) {
+	public ResponseEntity<MaithilResponse<CartResponse>> addToCart(@Valid @RequestBody AddCartItemRequest request) {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		CartResponse response = cartService.addToCart(request, principal.getUserId());
 
@@ -52,7 +53,7 @@ public class CartController {
 	}
 
 	@PatchMapping
-	public ResponseEntity<MaithilResponse<CartResponse>> updateCart(@RequestBody UpdateCartItemRequest request) {
+	public ResponseEntity<MaithilResponse<CartResponse>> updateCart(@Valid @RequestBody UpdateCartItemRequest request) {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		CartResponse response = cartService.updateCart(request, principal.getUserId());
 
@@ -61,7 +62,7 @@ public class CartController {
 	}
 
 	@DeleteMapping("/item")
-	public ResponseEntity<MaithilResponse<CartResponse>> deleteItem(@RequestBody UpdateCartItemRequest request) {
+	public ResponseEntity<MaithilResponse<CartResponse>> deleteItem(@Valid @RequestBody UpdateCartItemRequest request) {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		CartResponse response = cartService.deleteItem(request, principal.getUserId());
 

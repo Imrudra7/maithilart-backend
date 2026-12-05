@@ -118,7 +118,8 @@ public class OrderEventBridge {
             payload.put("reason", reason);
 
             Map<String, Object> metadata = new HashMap<>();
-            metadata.put("IDEMPOTENCY-VALUE", "BATCH-" + Instant.now().toEpochMilli());
+            metadata.put("IDEMPOTENCY-VALUE",
+                    "BATCH-" + Instant.now().toEpochMilli() + "-" + UUID.randomUUID().toString().substring(0, 8));
             metadata.put("correlationId", orderId);
             if (order.getUserId() != null) {
                 metadata.put("userId", order.getUserId().toString());

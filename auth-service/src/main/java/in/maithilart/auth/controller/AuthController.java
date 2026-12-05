@@ -108,11 +108,4 @@ public class AuthController {
 		return ResponseEntity.ok(response);
 	}
 
-	@Audit(action = "TEST_FAILURE", entityType = "TEST")
-	@GetMapping("/test-failure")
-	public String testFailure() {
-
-		throw new RuntimeException("Boom");
-	}
-
 }

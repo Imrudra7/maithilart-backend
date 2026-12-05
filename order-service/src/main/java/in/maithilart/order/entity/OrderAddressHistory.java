@@ -8,6 +8,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 @Entity
@@ -62,7 +63,14 @@ public class OrderAddressHistory {
     @Column(nullable = true)
     private Instant effectiveTo;
 
-    public Instant getEffectiveTo() {
+	@PrePersist
+	public void prePersist() {
+		if (effectiveFrom == null) {
+			effectiveFrom = Instant.now();
+		}
+	}
+
+	public Instant getEffectiveTo() {
 		return effectiveTo;
 	}
 

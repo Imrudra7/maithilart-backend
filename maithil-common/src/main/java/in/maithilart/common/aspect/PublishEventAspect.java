@@ -73,14 +73,15 @@ public class PublishEventAspect {
 			eventPublisher.publish(eventMessage);
 
 			return result;
-		} catch (Exception e) {
-			throw new Exception(e);
 		} finally {
 			eventMetadataProvider.clear();
 		}
 	}
 
 	private String extractEntityId(Object payload, String fieldName) {
+		if (payload == null || fieldName == null || fieldName.isBlank()) {
+			return null;
+		}
 		Field field = ReflectionUtils.findField(payload.getClass(), fieldName);
 
 		if (field == null) {

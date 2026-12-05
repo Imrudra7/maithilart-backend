@@ -42,6 +42,8 @@ import in.maithilart.order.service.IOrderService;
 import in.maithilart.order.util.OrderCurrentUserProvider;
 import in.maithilart.order.util.OrderEventBridge;
 import in.maithilart.order.util.OrderEventMetadataProvider;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 @Service
 @Transactional
@@ -49,6 +51,9 @@ public class OrderService implements IOrderService {
 
 	private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 	private static final long PENDING_CHECKOUT_REUSE_MINUTES = 30L;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	private static final Set<Object> VALID_ORDER_STATUS = Set.of(MaithilConstants.ORDER_CREATED,
 			MaithilConstants.ORDER_PAYMENT_PENDING,
@@ -246,9 +251,19 @@ public class OrderService implements IOrderService {
 		history.setCountry(request.getCountry());
 		history.setPostalCode(request.getPostalCode());
 
+		history.setOrderAddressId(address.getId());
+
 		history.setChangeReason(MaithilConstants.ADDRESS_UPDATED);
 
 		history.setChangedBy(userId);
+
+		Instant now = Instant.now();
+		orderAddressHistoryRepository.findByOrderIdAndEffectiveToIsNull(orderId).ifPresent(prev -> {
+			prev.setEffectiveTo(now);
+			orderAddressHistoryRepository.save(prev);
+		});
+
+		history.setEffectiveFrom(now);
 
 		orderAddressHistoryRepository.save(history);
 
@@ -290,6 +305,8 @@ public class OrderService implements IOrderService {
 
 	@Override
 	public OrderResponse placeOrder(String userId, PlaceOrderRequest request) throws Exception{
+
+		acquireUserOrderLock(userId);
 
 		CartResponse cart = cartClient.checkoutCart(userId).getData();
 
@@ -430,6 +447,19 @@ public class OrderService implements IOrderService {
 		orderEventBridge.publishOrderCreated(createdResponse, order, buildPrincipalMetadata());
 
 		return createdResponse;
+	}
+
+	private void acquireUserOrderLock(String userId) {
+		if (entityManager == null || userId == null) {
+			return;
+		}
+		try {
+			entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+					.setParameter("lockKey", "order:" + userId)
+					.getSingleResult();
+		} catch (Exception ex) {
+			log.debug("Advisory order lock skipped: {}", ex.getMessage());
+		}
 	}
 
 	private boolean isEligibleForReuse(Order candidate, Instant reuseCutoff) {

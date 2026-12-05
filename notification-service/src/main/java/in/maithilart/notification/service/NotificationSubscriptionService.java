@@ -9,12 +9,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.exception.MaithilException;
@@ -36,6 +41,11 @@ import in.maithilart.notification.util.NotificationEventBridge;
 
 @Service
 public class NotificationSubscriptionService {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificationSubscriptionService.class);
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private static final Set<String> ADMIN_ONLY_EVENTS = Set.of(
             MaithilConstants.PRODUCT_CREATED,
@@ -81,8 +91,26 @@ public class NotificationSubscriptionService {
         this.notificationEventBridge = notificationEventBridge;
     }
 
+    private void acquireUserPreferenceLock(UUID userId) {
+        if (entityManager == null || userId == null) {
+            return;
+        }
+        try {
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                    .setParameter("lockKey", "notif-pref:" + userId)
+                    .getSingleResult();
+        } catch (Exception ex) {
+            log.debug("Advisory notification preference lock skipped: {}", ex.getMessage());
+        }
+    }
+
     @Transactional
     public NotificationPreferenceResponse getOrCreateForUser(UUID userId, String email) {
+        Optional<NotificationSubscriptionPreference> fastExisting = prefRepository.findByUserId(userId);
+        if (fastExisting.isPresent()) {
+            return toResponse(fastExisting.get());
+        }
+        acquireUserPreferenceLock(userId);
         NotificationSubscriptionPreference pref = findOrCreateUserEntity(userId, email);
         return toResponse(pref);
     }
@@ -90,6 +118,7 @@ public class NotificationSubscriptionService {
     @Transactional
     public NotificationPreferenceResponse updateForUser(
             UUID userId, String email, NotificationPreferenceUpdateRequest request) {
+        acquireUserPreferenceLock(userId);
         NotificationSubscriptionPreference pref = findOrCreateUserEntity(userId, email);
         if (request != null) {
             if (request.getPhoneNumber() != null) {

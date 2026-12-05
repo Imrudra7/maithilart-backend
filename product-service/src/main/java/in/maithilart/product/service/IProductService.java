@@ -4,6 +4,7 @@ import in.maithilart.product.dto.ProductRequest;
 import in.maithilart.product.dto.ProductResponse;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface IProductService {
@@ -19,6 +20,8 @@ public interface IProductService {
 	ProductResponse getProductBySlug(String slug) throws Exception;
 
 	List<ProductResponse> getAllActiveProducts() throws Exception;
+
+	Map<String, Object> getActiveProductsPage(int page, int size) throws Exception;
 
 	ProductResponse deleteProduct(UUID id) throws Exception;
 

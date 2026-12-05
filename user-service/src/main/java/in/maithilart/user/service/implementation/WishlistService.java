@@ -5,10 +5,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import in.maithilart.common.annotation.TrackExecutionTime;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import in.maithilart.user.dto.WishlistItemRequest;
 import in.maithilart.user.dto.WishlistItemResponse;
 import in.maithilart.user.dto.WishlistToggleResponse;
@@ -19,10 +23,28 @@ import in.maithilart.user.service.IWishlistService;
 @Service
 public class WishlistService implements IWishlistService {
 
+    private static final Logger log = LoggerFactory.getLogger(WishlistService.class);
+
     private final WishlistRepository wishlistRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public WishlistService(WishlistRepository wishlistRepository) {
         this.wishlistRepository = wishlistRepository;
+    }
+
+    private void acquireUserWishlistLock(UUID userId) {
+        if (entityManager == null || userId == null) {
+            return;
+        }
+        try {
+            entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+                    .setParameter("lockKey", "wishlist:" + userId)
+                    .getSingleResult();
+        } catch (Exception ex) {
+            log.debug("Advisory wishlist lock skipped: {}", ex.getMessage());
+        }
     }
 
     @Override
@@ -40,6 +62,7 @@ public class WishlistService implements IWishlistService {
     @TrackExecutionTime(warnIfGreaterThan = 20)
     public WishlistToggleResponse toggleWishlist(String userId, WishlistItemRequest request) {
         UUID uid = UUID.fromString(userId);
+        acquireUserWishlistLock(uid);
         Optional<WishlistItem> existing = wishlistRepository.findByUserIdAndProductId(uid, request.getProductId());
 
         boolean wishlisted;

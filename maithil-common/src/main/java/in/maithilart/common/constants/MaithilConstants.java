@@ -581,6 +581,7 @@ public final class MaithilConstants {
 	public static final String CC = "CC";
 	public static final String BCC = "BCC";
 	public static final String UNAUTHORIZED = "UNAUTHORIZED";
+	public static final String FORBIDDEN = "FORBIDDEN";
 	public static final String INVALID_REQUEST = "INVALID_REQUEST";
 	public static final String HASH_ALGO = "SHA-256";
 	public static final String CONFLICT = "CONFLICT";

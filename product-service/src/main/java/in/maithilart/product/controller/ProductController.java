@@ -20,6 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -79,6 +80,15 @@ public class ProductController {
 
 		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.PRODUCTS_FETCHED,
 				MaithilConstants.PRODUCTS_FETCHED_MESSAGE, productService.getAllActiveProducts()));
+	}
+
+	@GetMapping("/public/page")
+	public ResponseEntity<MaithilResponse<Map<String, Object>>> getActiveProductsPage(
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "20") int size) throws Exception {
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.PRODUCTS_FETCHED,
+				MaithilConstants.PRODUCTS_FETCHED_MESSAGE, productService.getActiveProductsPage(page, size)));
 	}
 
 	@GetMapping("/admin/all")

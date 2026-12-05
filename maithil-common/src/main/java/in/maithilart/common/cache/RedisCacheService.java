@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -69,9 +70,10 @@ public class RedisCacheService implements MaithilCacheManager {
 				return null;
 			}
 
+			Object value;
 			try {
 
-				Object value = redisTemplate.opsForValue().get(key);
+				value = redisTemplate.opsForValue().get(key);
 
 				if (value == null) {
 
@@ -82,12 +84,21 @@ public class RedisCacheService implements MaithilCacheManager {
 				cacheMetrics.recordHit();
 				markRedisAvailable();
 
-				return objectMapper.convertValue(value, type);
-
-			} catch (Exception ex) {
+			} catch (DataAccessException ex) {
 
 				markRedisUnavailable(ex);
 
+				return null;
+			} catch (Exception ex) {
+
+				log.warn("Unexpected cache read error for key={}", key, ex);
+				return null;
+			}
+
+			try {
+				return objectMapper.convertValue(value, type);
+			} catch (Exception ex) {
+				log.warn("Cache value conversion failed for key={} targetType={}", key, type.getSimpleName(), ex);
 				return null;
 			}
 
@@ -103,9 +114,10 @@ public class RedisCacheService implements MaithilCacheManager {
 				return null;
 			}
 
+			Object value;
 			try {
 
-				Object value = redisTemplate.opsForValue().get(key);
+				value = redisTemplate.opsForValue().get(key);
 
 				if (value == null) {
 				    cacheMetrics.recordMiss();
@@ -115,11 +127,19 @@ public class RedisCacheService implements MaithilCacheManager {
 				cacheMetrics.recordHit();
 				markRedisAvailable();
 
-				return objectMapper.convertValue(value, typeReference);
-
-			} catch (Exception ex) {
+			} catch (DataAccessException ex) {
 				markRedisUnavailable(ex);
 
+				return null;
+			} catch (Exception ex) {
+				log.warn("Unexpected cache read error for key={}", key, ex);
+				return null;
+			}
+
+			try {
+				return objectMapper.convertValue(value, typeReference);
+			} catch (Exception ex) {
+				log.warn("Cache value conversion failed for key={}", key, ex);
 				return null;
 			}
 		});
@@ -141,11 +161,13 @@ public class RedisCacheService implements MaithilCacheManager {
 				cacheMetrics.recordPut();
 				markRedisAvailable();
 
-			} catch (Exception ex) {
+			} catch (DataAccessException ex) {
 
 				markRedisUnavailable(ex);
 
-				// Fail-open
+			} catch (Exception ex) {
+
+				log.warn("Cache serialization/write error for key={}", key, ex);
 			}
 		});
 	}
@@ -166,9 +188,12 @@ public class RedisCacheService implements MaithilCacheManager {
 				cacheMetrics.recordPut();
 				markRedisAvailable();
 
-			} catch (Exception ex) {
+			} catch (DataAccessException ex) {
 
 				markRedisUnavailable(ex);
+			} catch (Exception ex) {
+
+				log.warn("Cache serialization/write error for key={}", key, ex);
 			}
 		});
 	}
@@ -346,11 +371,15 @@ public class RedisCacheService implements MaithilCacheManager {
 
 	            return Boolean.TRUE.equals(success);
 
-	        } catch (Exception ex) {
+	        } catch (DataAccessException ex) {
 
 	            markRedisUnavailable(ex);
 
 	            // Fail Open
+	            return true;
+	        } catch (Exception ex) {
+
+	            log.warn("Unexpected cache setIfAbsent error for key={}", key, ex);
 	            return true;
 	        }
 

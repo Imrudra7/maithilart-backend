@@ -43,7 +43,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 	@Override
 	public GatewayFilter apply(Config config) {
 
-		log.info("Inside GatewayFilter");
+		log.debug("Initializing JwtAuth gateway filter");
 
 		return (exchange, chain) -> {
 			if (shouldNotFilter(exchange)) {
@@ -61,7 +61,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 			}
 
 			if (token == null) {
-				log.info("No token found in Header or Cookie");
+				log.debug("No token found in Header or Cookie");
 				return unauthorized(exchange);
 			}
 
@@ -73,27 +73,26 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 				claims = jwtService.validateAndGetClaims(finalToken);
 				jti = claims.getId();
 			} catch (Exception e) {
-				log.info("Invalid JWT received. Rejecting request.");
+				log.debug("Invalid JWT received. Rejecting request.");
 				return unauthorized(exchange);
 			}
 
 			if (jti == null || jti.isBlank()) {
-				log.info("JWT missing jti. Rejecting request.");
+				log.debug("JWT missing jti. Rejecting request.");
 				return unauthorized(exchange);
 			}
 
 			return redisTemplate.hasKey(jti).onErrorResume(ex -> {
-				log.info("Redis unavailable. Skipping blacklist check." + ex);
+				log.warn("Redis unavailable during token blacklist check; failing open for jti={}: {}", jti,
+						ex.getMessage());
 				return Mono.just(false);
 			}).flatMap(isBlacklisted -> {
 
-				// 2. Agar blacklisted hai, toh yahi se bahar nikal jao
 				if (isBlacklisted != null && isBlacklisted) {
 					return unauthorized(exchange);
 				}
 
 				try {
-					// Builder banake production headers set karo
 					ServerHttpRequest.Builder builder = request.mutate();
 					builder.headers(headers -> TRUSTED_HEADERS.forEach(headers::remove));
 
@@ -102,9 +101,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 					builder.header("X-User-Email", claims.get("email", String.class));
 					builder.header("X-User-Full-Name", claims.get("fullName", String.class));
 					builder.header("X-Token-Issuer", claims.getIssuer());
-					// builder.header("X-Trace-Id", UUID.randomUUID().toString());
 
-					// Roles handle karo
 					List<String> roles = claims.get("roles", List.class);
 					if (roles != null) {
 						builder.header("X-Roles", String.join(",", roles));
@@ -126,6 +123,6 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 	}
 
 	public static class Config {
-		// Ise khaali chhod sakte hain
+		// Config placeholder
 	}
 }

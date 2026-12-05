@@ -17,7 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -27,13 +30,15 @@ public class ProductService implements IProductService {
 	private final InventoryClient inventoryClient;
 	private final DACProductDomain dacProductDomain;
 	private final ProductEventMetadataProvider eventMetadataProvider;
+	private final ProductCacheManager productCacheManager;
 
 	// Constructor Injection
 	public ProductService(InventoryClient inventoryClient, DACProductDomain dacProductDomain,
-			ProductEventMetadataProvider eventMetadataProvider) {
+			ProductEventMetadataProvider eventMetadataProvider, ProductCacheManager productCacheManager) {
 		this.inventoryClient = inventoryClient;
 		this.dacProductDomain = dacProductDomain;
 		this.eventMetadataProvider = eventMetadataProvider;
+		this.productCacheManager = productCacheManager;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.PRODUCT_CREATED_EVENT, entityType = MaithilConstants.ENTITY_PRODUCT, entityIdField = "id", correlationIdField = "id")
@@ -72,15 +77,49 @@ public class ProductService implements IProductService {
 	}
 
 	void updateRealQuantity(ProductResponse response) {
+		if (response == null || response.getVariants() == null || response.getVariants().isEmpty()) {
+			return;
+		}
 		List<UUID> variantIds = new ArrayList<>();
 
 		response.getVariants().forEach(var -> {
-			variantIds.add(var.getId());
+			if (var.getId() != null) {
+				variantIds.add(var.getId());
+			}
 		});
+		if (variantIds.isEmpty()) {
+			return;
+		}
 
 		List<InventoryResponse> stocks = inventoryClient.getBulkStocks(variantIds).getData();
+		if (stocks != null) {
+			updatedProductStockResponse(response, stocks);
+		}
+	}
 
-		updatedProductStockResponse(response, stocks);
+	private void populateRealQuantitiesBulk(List<ProductResponse> responses) {
+		if (responses == null || responses.isEmpty()) {
+			return;
+		}
+		List<UUID> allVariantIds = responses.stream()
+				.filter(p -> p.getVariants() != null)
+				.flatMap(p -> p.getVariants().stream())
+				.map(ProductVariantResponse::getId)
+				.filter(java.util.Objects::nonNull)
+				.distinct()
+				.collect(Collectors.toList());
+		if (allVariantIds.isEmpty()) {
+			return;
+		}
+		List<InventoryResponse> stocks = inventoryClient.getBulkStocks(allVariantIds).getData();
+		if (stocks == null || stocks.isEmpty()) {
+			return;
+		}
+		for (ProductResponse response : responses) {
+			if (response.getVariants() != null && !response.getVariants().isEmpty()) {
+				updatedProductStockResponse(response, stocks);
+			}
+		}
 	}
 
 	private void updatedProductStockResponse(ProductResponse response, List<InventoryResponse> stocks) {
@@ -155,11 +194,30 @@ public class ProductService implements IProductService {
 
 	@Override
 	public List<ProductResponse> getAllActiveProducts() {
+		return productCacheManager.getAllActive(() -> {
+			List<ProductResponse> responses = dacProductDomain.getAllActiveProducts();
+			populateRealQuantitiesBulk(responses);
+			return responses;
+		});
+	}
 
-		List<ProductResponse> responses = dacProductDomain.getAllActiveProducts();
-		for (ProductResponse response : responses)
-			updateRealQuantity(response);
-		return responses;
+	@Override
+	public Map<String, Object> getActiveProductsPage(int page, int size) {
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.min(Math.max(size, 1), 100);
+		List<ProductResponse> all = getAllActiveProducts();
+		int total = all != null ? all.size() : 0;
+		int fromIndex = Math.min(safePage * safeSize, total);
+		int toIndex = Math.min(fromIndex + safeSize, total);
+		List<ProductResponse> content = total == 0 ? Collections.emptyList() : all.subList(fromIndex, toIndex);
+
+		Map<String, Object> result = new HashMap<>();
+		result.put("content", content);
+		result.put("page", safePage);
+		result.put("size", safeSize);
+		result.put("totalElements", total);
+		result.put("totalPages", safeSize > 0 ? (int) Math.ceil((double) total / safeSize) : 0);
+		return result;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.PRODUCT_DELETED, entityType = MaithilConstants.ENTITY_PRODUCT, entityIdField = "id", correlationIdField = "id")
@@ -208,8 +266,7 @@ public class ProductService implements IProductService {
 	public List<ProductResponse> getAllProducts() {
 
 		List<ProductResponse> responses = dacProductDomain.getAllProducts();
-		for (ProductResponse response : responses)
-			updateRealQuantity(response);
+		populateRealQuantitiesBulk(responses);
 		return responses;
 	}
 

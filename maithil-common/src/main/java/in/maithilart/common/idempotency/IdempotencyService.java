@@ -45,6 +45,14 @@ public class IdempotencyService {
 
 			// Ho sakta hai dusra thread abhi COMPLETE kar chuka ho.
 			record = manager.get(key.getUserId(), key.getIdempotencyKey());
+			if (record == null) {
+				try {
+					Thread.sleep(50L);
+				} catch (InterruptedException ie) {
+					Thread.currentThread().interrupt();
+				}
+				record = manager.get(key.getUserId(), key.getIdempotencyKey());
+			}
 
 			if(record != null){
 			    return handleExistingRecord(record, hash);
@@ -98,7 +106,8 @@ public class IdempotencyService {
 	    }
 
 	    if (record.getStatus() == IdempotencyStatus.COMPLETED) {
-	        return record.getResponse();
+	        int code = record.getStatusCode() > 0 ? record.getStatusCode() : HttpStatus.OK.value();
+	        return ResponseEntity.status(code).body(record.getResponse());
 	    }
 
 	    throw new MaithilException(

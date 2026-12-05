@@ -2,9 +2,11 @@ package in.maithilart.common.idempotency;
 
 import java.time.Instant;
 
+import in.maithilart.common.constants.MaithilConstants.IdempotencyStatus;
+
 public class IdempotencyRecord {
 
-	private Enum status;
+	private IdempotencyStatus status;
 
 	private Object response;
 
@@ -14,11 +16,11 @@ public class IdempotencyRecord {
 
 	private Instant createdAt;
 
-	public Enum getStatus() {
+	public IdempotencyStatus getStatus() {
 		return status;
 	}
 
-	public void setStatus(Enum status) {
+	public void setStatus(IdempotencyStatus status) {
 		this.status = status;
 	}
 

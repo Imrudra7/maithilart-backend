@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import in.maithilart.common.cache.MaithilCacheManager;
 import in.maithilart.common.constants.MaithilConstants;
@@ -20,6 +21,8 @@ public class ProductCacheManager {
 
 	private static final Logger log = LoggerFactory.getLogger(ProductCacheManager.class);
 	private static final Duration PRODUCT_CACHE_TTL = Duration.ofMinutes(MaithilConstants.CacheConstants.TTL_MINUTES);
+	private static final Duration CATALOG_LIST_CACHE_TTL = Duration.ofSeconds(30);
+	private static final String ACTIVE_PRODUCTS_LIST_KEY = "product:active:all";
 
 	private final MaithilCacheManager cacheManager;
 
@@ -37,6 +40,8 @@ public class ProductCacheManager {
 		cacheManager.put(getIdKey(product.getId()), product, PRODUCT_CACHE_TTL);
 
 		cacheManager.put(getSlugKey(product.getSlug()), product, PRODUCT_CACHE_TTL);
+
+		evictAllActive();
 
 	}
 
@@ -76,6 +81,25 @@ public class ProductCacheManager {
 
 	    cacheManager.delete(getIdKey(product.getId()));
 	    cacheManager.delete(getSlugKey(product.getSlug()));
+	    evictAllActive();
+	}
+
+	public void evictAllActive() {
+		cacheManager.delete(ACTIVE_PRODUCTS_LIST_KEY);
+	}
+
+	public List<ProductResponse> getAllActive(Supplier<List<ProductResponse>> loader) {
+		List<ProductResponse> cached = cacheManager.get(ACTIVE_PRODUCTS_LIST_KEY,
+				new TypeReference<List<ProductResponse>>() {
+				});
+		if (cached != null) {
+			return cached;
+		}
+		List<ProductResponse> loaded = loader.get();
+		if (loaded != null) {
+			cacheManager.put(ACTIVE_PRODUCTS_LIST_KEY, loaded, CATALOG_LIST_CACHE_TTL);
+		}
+		return loaded;
 	}
 
 	public boolean exists(UUID productId) {

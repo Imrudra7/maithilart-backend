@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import in.maithilart.cart.client.ProductClient;
@@ -26,14 +28,21 @@ import in.maithilart.cart.repository.CartRepository;
 import in.maithilart.cart.service.ICartService;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.exception.MaithilException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 
 @Service
 public class CartService implements ICartService {
 
+	private static final Logger log = LoggerFactory.getLogger(CartService.class);
+
 	private final CartRepository cartRepository;
 	private final CartItemRepository cartItemRepository;
 	private final ProductClient productClient;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	public CartService(CartRepository cartRepository, CartItemRepository cartItemRepository,
 			ProductClient productClient) {
@@ -42,31 +51,48 @@ public class CartService implements ICartService {
 		this.productClient = productClient;
 	}
 
+	private void acquireUserCartLock(String userId) {
+		if (entityManager == null || userId == null) {
+			return;
+		}
+		try {
+			entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+					.setParameter("lockKey", "cart:" + userId)
+					.getSingleResult();
+		} catch (Exception ex) {
+			log.debug("Advisory cart lock skipped: {}", ex.getMessage());
+		}
+	}
+
+	private CartResponse emptyCartResponse(UUID cartId, String status) {
+		CartResponse response = new CartResponse();
+		response.setCartId(cartId);
+		response.setStatus(status != null ? status : MaithilConstants.CART_STATUS_ACTIVE);
+		response.setItems(Collections.emptyList());
+		response.setItemTotalAmount(BigDecimal.ZERO);
+		response.setDiscountedItemTotalAmount(BigDecimal.ZERO);
+		response.setHandlingFee(BigDecimal.ZERO);
+		response.setPlatformFee(BigDecimal.ZERO);
+		response.setDeliveryPartnerFee(BigDecimal.ZERO);
+		response.setToPay(BigDecimal.ZERO);
+		return response;
+	}
+
 	@Override
 	public CartResponse getCart(String userId) {
 
-		Cart cart = cartRepository.findByUserIdAndStatus(UUID.fromString(userId), MaithilConstants.CART_STATUS_ACTIVE)
-				.orElseThrow(
-						() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_NOT_FOUND));
+		Optional<Cart> cartOpt = cartRepository.findByUserIdAndStatus(UUID.fromString(userId),
+				MaithilConstants.CART_STATUS_ACTIVE);
+		if (cartOpt.isEmpty()) {
+			return emptyCartResponse(null, MaithilConstants.CART_STATUS_ACTIVE);
+		}
+		Cart cart = cartOpt.get();
 
 		List<CartItem> items = cartItemRepository.findByCartIdOrderByCreatedAtAsc(cart.getCartId());
 
-		CartResponse response = new CartResponse();
-
-		response.setCartId(cart.getCartId());
-		response.setStatus(cart.getStatus());
+		CartResponse response = emptyCartResponse(cart.getCartId(), cart.getStatus());
 
 		if (items.isEmpty()) {
-
-			response.setItems(Collections.emptyList());
-
-			response.setItemTotalAmount(BigDecimal.ZERO);
-			response.setDiscountedItemTotalAmount(BigDecimal.ZERO);
-			response.setHandlingFee(BigDecimal.ZERO);
-			response.setPlatformFee(BigDecimal.ZERO);
-			response.setDeliveryPartnerFee(BigDecimal.ZERO);
-			response.setToPay(BigDecimal.ZERO);
-
 			return response;
 		}
 
@@ -83,11 +109,11 @@ public class CartService implements ICartService {
 
 		BigDecimal discountedTotal = BigDecimal.ZERO;
 
-		System.out.println("Cart Items Count = " + items.size());
+		log.debug("Cart Items Count = {}", items.size());
 
 		for (CartItem cartItem : items) {
 
-			System.out.println(cartItem.getCartItemId() + " -> " + cartItem.getQuantity());
+			log.debug("{} -> {}", cartItem.getCartItemId(), cartItem.getQuantity());
 
 			ProductResponse product = productMap.get(cartItem.getProductId());
 
@@ -105,8 +131,10 @@ public class CartService implements ICartService {
 
 			itemResponse.setImageUrl(product.getImageUrl());
 
-			itemResponse.setVariantLabel(variant.getVariantAttributes().values().stream().map(String::valueOf)
-					.collect(Collectors.joining(" / ")));
+			if (variant.getVariantAttributes() != null) {
+				itemResponse.setVariantLabel(variant.getVariantAttributes().values().stream().map(String::valueOf)
+						.collect(Collectors.joining(" / ")));
+			}
 
 			itemResponse.setCartItemId(cartItem.getCartItemId());
 
@@ -116,15 +144,17 @@ public class CartService implements ICartService {
 
 			itemResponse.setQuantity(cartItem.getQuantity());
 
-			BigDecimal effectivePrice = variant.getSalePrice() != null ? variant.getSalePrice() : variant.getPrice();
+			BigDecimal listPrice = variant.getPrice() != null ? variant.getPrice()
+					: (variant.getSalePrice() != null ? variant.getSalePrice() : BigDecimal.ZERO);
+			BigDecimal effectiveSalePrice = variant.getSalePrice() != null ? variant.getSalePrice() : listPrice;
 
-			itemResponse.setUnitPrice(effectivePrice);
+			itemResponse.setUnitPrice(effectiveSalePrice);
 
-			itemResponse.setDiscountedPrice(variant.getSalePrice());
+			itemResponse.setDiscountedPrice(effectiveSalePrice);
 
-			BigDecimal value = variant.getPrice().multiply(BigDecimal.valueOf(cartItem.getQuantity()));
+			BigDecimal value = listPrice.multiply(BigDecimal.valueOf(cartItem.getQuantity()));
 
-			BigDecimal discountedValue = variant.getSalePrice().multiply(BigDecimal.valueOf(cartItem.getQuantity()));
+			BigDecimal discountedValue = effectiveSalePrice.multiply(BigDecimal.valueOf(cartItem.getQuantity()));
 
 			itemResponse.setValue(value);
 
@@ -154,6 +184,10 @@ public class CartService implements ICartService {
 			itemResponses.add(itemResponse);
 		}
 
+		if (itemResponses.isEmpty()) {
+			return response;
+		}
+
 		BigDecimal handlingFee = BigDecimal.valueOf(20);
 
 		BigDecimal platformFee = BigDecimal.valueOf(5);
@@ -179,6 +213,23 @@ public class CartService implements ICartService {
 		return response;
 	}
 
+	private CartItem loadOwnedCartItem(UUID cartItemId, String userId) {
+		if (cartItemId == null) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "cartItemId is required");
+		}
+		UUID uid = UUID.fromString(userId);
+		return cartItemRepository.findOwnedCartItem(cartItemId, uid, MaithilConstants.CART_STATUS_ACTIVE)
+				.orElseThrow(() -> {
+					if (cartItemRepository.existsById(cartItemId)) {
+						return new MaithilException(MaithilConstants.FORBIDDEN,
+								"You are not authorized to modify this cart item");
+					}
+					return new MaithilException(MaithilConstants.CART_ITEM_NOT_FOUND,
+							MaithilConstants.CART_ITEM_FETCH_FAIL_MESSAGE);
+				});
+	}
+
+	@Transactional
 	@Override
 	public CartResponse updateCart(UpdateCartItemRequest request, String userId) {
 
@@ -191,14 +242,22 @@ public class CartService implements ICartService {
 		if (null == method || method.isBlank()) {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ITEM_UPDATE_FAIL_MESSAGE);
 		}
-		return MaithilConstants.CART_INCREASE_ITEM.equals(method) ? increaseCartQuantity(request, userId)
-				: (MaithilConstants.CART_DECREASE_ITEM.equals(method) ? decreaseCartQuantity(request, userId) : null);
+
+		acquireUserCartLock(userId);
+
+		if (MaithilConstants.CART_INCREASE_ITEM.equals(method)) {
+			return increaseCartQuantity(request, userId);
+		}
+		if (MaithilConstants.CART_DECREASE_ITEM.equals(method)) {
+			return decreaseCartQuantity(request, userId);
+		}
+		throw new MaithilException(MaithilConstants.INVALID_REQUEST,
+				"Unsupported cart update method: " + method);
 	}
 
 	private CartResponse decreaseCartQuantity(UpdateCartItemRequest request, String userId) {
 
-		CartItem item = cartItemRepository.findById(request.getCartItemId()).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_ITEM_NOT_FOUND));
+		CartItem item = loadOwnedCartItem(request.getCartItemId(), userId);
 
 		if (item.getQuantity() <= 1) {
 
@@ -216,14 +275,9 @@ public class CartService implements ICartService {
 
 	private CartResponse increaseCartQuantity(UpdateCartItemRequest request, String userId) {
 
-		CartItem item = cartItemRepository.findById(request.getCartItemId()).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_ITEM_NOT_FOUND));
-
-		System.out.println("Before : " + item.getQuantity());
+		CartItem item = loadOwnedCartItem(request.getCartItemId(), userId);
 
 		item.setQuantity(item.getQuantity() + 1);
-
-		System.out.println("After : " + item.getQuantity());
 
 		cartItemRepository.save(item);
 
@@ -234,34 +288,54 @@ public class CartService implements ICartService {
 	@Override
 	public CartResponse clearCart(String userId) {
 
-		Cart cart = cartRepository.findByUserIdAndStatus(UUID.fromString(userId), MaithilConstants.CART_STATUS_ACTIVE)
-				.orElseThrow(
-						() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_NOT_FOUND));
+		acquireUserCartLock(userId);
 
-		cartItemRepository.deleteByCartId(cart.getCartId());
+		Optional<Cart> cartOpt = cartRepository.findByUserIdAndStatus(UUID.fromString(userId),
+				MaithilConstants.CART_STATUS_ACTIVE);
+		if (cartOpt.isEmpty()) {
+			return emptyCartResponse(null, MaithilConstants.CART_STATUS_ACTIVE);
+		}
+
+		cartItemRepository.deleteByCartId(cartOpt.get().getCartId());
 
 		return getCart(userId);
 	}
 
+	@Transactional
 	@Override
 	public CartResponse deleteItem(UpdateCartItemRequest request, String userId) {
 
-		CartItem item = cartItemRepository.findById(request.getCartItemId()).orElseThrow(
-				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_ITEM_NOT_FOUND));
+		if (request == null) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "cartItemId is required");
+		}
+
+		acquireUserCartLock(userId);
+
+		CartItem item = loadOwnedCartItem(request.getCartItemId(), userId);
 
 		cartItemRepository.delete(item);
 
 		return getCart(userId);
 	}
 
+	@Transactional
 	@Override
 	public CartResponse addToCart(AddCartItemRequest request, String userId) {
+
+		if (request == null || request.getProductId() == null) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "productId is required");
+		}
+		if (request.getQuantity() == null || request.getQuantity() < 1) {
+			throw new MaithilException(MaithilConstants.INVALID_QUANTITY, "Quantity must be at least 1");
+		}
+
+		acquireUserCartLock(userId);
 
 		Cart cart = cartRepository.findByUserIdAndStatus(UUID.fromString(userId), MaithilConstants.CART_STATUS_ACTIVE)
 				.orElseGet(() -> createCart(userId));
 
-		Optional<CartItem> existingItem = cartItemRepository.findByCartIdAndProductIdAndVariantIdOrderByCreatedAtAsc(cart.getCartId(),
-				request.getProductId(), request.getVariantId());
+		Optional<CartItem> existingItem = cartItemRepository.findByCartIdAndProductIdAndVariantIdOrderByCreatedAtAsc(
+				cart.getCartId(), request.getProductId(), request.getVariantId());
 
 		if (existingItem.isPresent()) {
 

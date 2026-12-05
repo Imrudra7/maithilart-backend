@@ -4,8 +4,10 @@ package in.maithilart.common.idempotency;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
 import in.maithilart.common.annotation.Idempotent;
@@ -41,6 +43,12 @@ public class IdempotencyAspect {
 		IdempotencyKey key = keyResolver.resolve();
 		Object body = requestPayloadResolver.resolve(joinPoint);
 		String hash = hashGenerator.generate(body, MaithilConstants.HASH_ALGO);
-		return idempotencyService.execute(idempotent.ttlMinutes(), key,hash, joinPoint::proceed);
+		Object result = idempotencyService.execute(idempotent.ttlMinutes(), key, hash, joinPoint::proceed);
+		if (result instanceof ResponseEntity<?> responseEntity
+				&& joinPoint.getSignature() instanceof MethodSignature methodSignature
+				&& !ResponseEntity.class.isAssignableFrom(methodSignature.getReturnType())) {
+			return responseEntity.getBody();
+		}
+		return result;
 	}
 }
