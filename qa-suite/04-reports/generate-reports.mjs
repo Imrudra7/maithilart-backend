@@ -706,6 +706,18 @@ function main() {
       "Reproduced live in C:\\PRODUCTION\\maithilart-backend\\logs\\cart-service.log (20:06:32) and verified in app/cart/page.tsx + CartService.java.",
       "Normalize INCREASE/INCREASE_ITEM -> CART_INCREASE_ITEM and DECREASE/DECREASE_ITEM -> CART_DECREASE_ITEM in CartService.updateCart(), update app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM and surface specific backend error messages.",
     ],
+    [
+      "BUG-49",
+      "MEDIUM",
+      "P1",
+      "DEVIATED",
+      "maithilhaat (User Frontend), haatmanager (Admin Frontend)",
+      "FE-BUILD (maithilhaat)",
+      "Route Navigation Left Top Hero Card Partially Scrolled Under Sticky Navbar",
+      "Global html { scroll-behavior: smooth; } combined with a sticky top header (~90px) and nested <main> wrapper caused Next.js App Router client navigations to stop/align the new page's top hero card underneath the translucent header (hiding headings like 'Order History' until manually scrolled).",
+      "Observed by user navigating between pages in MaithilHaat; confirmed in app/globals.css, app/layout.tsx & Navbar.tsx.",
+      "Remove global scroll-behavior: smooth from globals.css, add scroll-padding-top: 6rem (5rem in haatmanager), add synchronous ScrollToTop on pathname transitions, and unwrap outer duplicate <main> in app/layout.tsx.",
+    ],
   ];
 
   const devNotesByBugId = {
@@ -900,6 +912,10 @@ function main() {
     "BUG-48": [
       "FIXED",
       "CartService.updateCart() accepts both CART_INCREASE_ITEM/CART_DECREASE_ITEM and INCREASE/DECREASE aliases; updated maithilhaat/app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM with exact error details.",
+    ],
+    "BUG-49": [
+      "FIXED (Frontend UX)",
+      "Added ScrollToTop component in maithilhaat/components/navigation/ScrollToTop.tsx, removed global scroll-behavior: smooth + added scroll-padding-top in maithilhaat/haatmanager globals.css, and fixed nested <main> in app/layout.tsx.",
     ],
   };
 

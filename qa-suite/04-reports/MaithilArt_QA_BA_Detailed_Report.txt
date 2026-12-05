@@ -1,6 +1,6 @@
 ==============================================================================================================
 MAITHILART FULL-STACK QA & BUSINESS ANALYSIS COMPREHENSIVE REPORT
-Generated At : 2026-12-05T14:45:16.503Z
+Generated At : 2026-12-05T15:02:22.607Z
 Target URL   : http://127.0.0.1:8083 (API Gateway -> 11 Live Microservices)
 QA Suite Dir : C:\GIT\maithilart-backend\qa-suite
 ==============================================================================================================
@@ -12,7 +12,7 @@ QA Suite Dir : C:\GIT\maithilart-backend\qa-suite
   * FAIL      : 0
   * KNOWN_BUG : 0
   * WARN      : 0
-- Total Confirmed Bugs Logged in Defect Ledger    : 48 (5 CRITICAL/P0, 6 HIGH/P1, 3 MEDIUM/P2)
+- Total Confirmed Bugs Logged in Defect Ledger    : 49 (5 CRITICAL/P0, 6 HIGH/P1, 3 MEDIUM/P2)
 - Production Readiness Verdict (Senior QA + BA)   : VERIFIED PASS (105/105 tests passing after SDE fixes & live redeployment).
 
 Suite Summary:
@@ -459,6 +459,13 @@ BUG-48 [CRITICAL / P0] [NOT WORKING] (cart-service, maithilhaat (User Frontend))
   Root Cause : Reproduced live in C:\PRODUCTION\maithilart-backend\logs\cart-service.log (20:06:32) and verified in app/cart/page.tsx + CartService.java.
   Fix Spec   : Normalize INCREASE/INCREASE_ITEM -> CART_INCREASE_ITEM and DECREASE/DECREASE_ITEM -> CART_DECREASE_ITEM in CartService.updateCart(), update app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM and surface specific backend error messages.
   Dev Changes: CartService.updateCart() accepts both CART_INCREASE_ITEM/CART_DECREASE_ITEM and INCREASE/DECREASE aliases; updated maithilhaat/app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM with exact error details.
+
+BUG-49 [MEDIUM / P1] [DEVIATED] (maithilhaat (User Frontend), haatmanager (Admin Frontend)) - Route Navigation Left Top Hero Card Partially Scrolled Under Sticky Navbar => FIXED (Frontend UX) | FIXED & VERIFIED (PASS)
+  Evidence   : FE-BUILD (maithilhaat)
+  Observed   : Global html { scroll-behavior: smooth; } combined with a sticky top header (~90px) and nested <main> wrapper caused Next.js App Router client navigations to stop/align the new page's top hero card underneath the translucent header (hiding headings like 'Order History' until manually scrolled).
+  Root Cause : Observed by user navigating between pages in MaithilHaat; confirmed in app/globals.css, app/layout.tsx & Navbar.tsx.
+  Fix Spec   : Remove global scroll-behavior: smooth from globals.css, add scroll-padding-top: 6rem (5rem in haatmanager), add synchronous ScrollToTop on pathname transitions, and unwrap outer duplicate <main> in app/layout.tsx.
+  Dev Changes: Added ScrollToTop component in maithilhaat/components/navigation/ScrollToTop.tsx, removed global scroll-behavior: smooth + added scroll-padding-top in maithilhaat/haatmanager globals.css, and fixed nested <main> in app/layout.tsx.
 
 4. THROUGHPUT, SCALABILITY & DATA-VOLUME TEST RESULTS (k6: DAWN -> DUSK & SMALL -> LARGE)
 --------------------------------------------------------------------------------------------------------------
