@@ -587,49 +587,87 @@ function Download-JarsFromGitHub {
     } else {
         "https://api.github.com/repos/$effectiveRepo/releases/tags/$effectiveTag"
     }
+    $directBaseUrl = if ($effectiveTag -eq "latest") {
+        "https://github.com/$effectiveRepo/releases/latest/download"
+    } else {
+        "https://github.com/$effectiveRepo/releases/download/$effectiveTag"
+    }
 
     $release = $null
-    for ($try = 1; $try -le 4; $try++) {
-        Write-Info "Fetching release metadata from $apiUrl..."
-        $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
-        $missing = @()
-        foreach ($svc in $Services) {
-            $assetName = "$($svc.Name).jar"
-            if (-not ($release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1)) {
-                $missing += $assetName
+    $useDirectDownload = $false
+    if ($env:GITHUB_TOKEN) {
+        for ($try = 1; $try -le 4; $try++) {
+            Write-Info "Fetching release metadata from $apiUrl..."
+            $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -Method Get
+            $missing = @()
+            foreach ($svc in $Services) {
+                $assetName = "$($svc.Name).jar"
+                if (-not ($release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1)) {
+                    $missing += $assetName
+                }
+            }
+            if ($missing.Count -eq 0) { break }
+            if ($try -lt 4) {
+                Write-Warn "Release '$($release.tag_name)' is missing $($missing.Count) asset(s) (GitHub Actions may still be uploading). Retrying in 10s ($try/4)..."
+                Start-Sleep -Seconds 10
+            } else {
+                throw "Missing release asset(s) in release '$($release.tag_name)': $($missing -join ', ')"
             }
         }
-        if ($missing.Count -eq 0) { break }
-        if ($try -lt 4) {
-            Write-Warn "Release '$($release.tag_name)' is missing $($missing.Count) asset(s) (GitHub Actions may still be uploading). Retrying in 10s ($try/4)..."
-            Start-Sleep -Seconds 10
-        } else {
-            throw "Missing release asset(s) in release '$($release.tag_name)': $($missing -join ', ')"
-        }
+    } else {
+        $useDirectDownload = $true
+        Write-Info "Downloading public release assets directly from $directBaseUrl (no API rate limit)..."
     }
 
     $StagingDir = Join-Path $RuntimeDir "jars-staging"
     if (Test-Path $StagingDir) { Remove-Item -Recurse -Force $StagingDir }
     New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 
-    foreach ($svc in $Services) {
-        $assetName = "$($svc.Name).jar"
-        $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
-        $stageDest = Join-Path $StagingDir $assetName
-        Write-Info "Downloading $assetName ($([math]::Round($asset.size / 1MB, 1)) MB)..."
-        $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream" }
-        if ($env:GITHUB_TOKEN) {
-            $dlHeaders["Authorization"] = "Bearer $($env:GITHUB_TOKEN)"
+    $curlBin = Get-Command curl.exe -ErrorAction SilentlyContinue
+    $prevProgress = $ProgressPreference
+    $ProgressPreference = 'SilentlyContinue'
+    try {
+        foreach ($svc in $Services) {
+            $assetName = "$($svc.Name).jar"
+            $stageDest = Join-Path $StagingDir $assetName
+            if ($useDirectDownload) {
+                $dlUrl = "$directBaseUrl/$assetName"
+                Write-Info "Downloading $assetName..."
+                if ($curlBin) {
+                    & $curlBin.Source -fSL --retry 3 -sS -A "MaithilArt-Deployer" -o $stageDest $dlUrl
+                    if ($LASTEXITCODE -ne 0) { throw "Failed to download $dlUrl (curl exit $LASTEXITCODE)" }
+                } else {
+                    Invoke-WebRequest -Uri $dlUrl -Headers @{ "User-Agent" = "MaithilArt-Deployer" } -OutFile $stageDest
+                }
+            } else {
+                $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+                Write-Info "Downloading $assetName ($([math]::Round($asset.size / 1MB, 1)) MB)..."
+                $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream"; "Authorization" = "Bearer $($env:GITHUB_TOKEN)" }
+                Invoke-WebRequest -Uri $asset.url -Headers $dlHeaders -OutFile $stageDest
+            }
         }
-        Invoke-WebRequest -Uri $asset.url -Headers $dlHeaders -OutFile $stageDest
-    }
 
-    $sumAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
-    if ($sumAsset) {
         $sumFile = Join-Path $StagingDir "SHA256SUMS.txt"
-        $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream" }
-        if ($env:GITHUB_TOKEN) { $dlHeaders["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
-        Invoke-WebRequest -Uri $sumAsset.url -Headers $dlHeaders -OutFile $sumFile
+        if ($useDirectDownload) {
+            try {
+                if ($curlBin) {
+                    & $curlBin.Source -fSL --retry 2 -sS -A "MaithilArt-Deployer" -o $sumFile "$directBaseUrl/SHA256SUMS.txt"
+                    if ($LASTEXITCODE -ne 0) { throw "curl exit $LASTEXITCODE" }
+                } else {
+                    Invoke-WebRequest -Uri "$directBaseUrl/SHA256SUMS.txt" -Headers @{ "User-Agent" = "MaithilArt-Deployer" } -OutFile $sumFile
+                }
+            } catch {
+                Write-Warn "SHA256SUMS.txt not found on direct release URL ($($_.Exception.Message)); continuing with size check."
+            }
+        } else {
+            $sumAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+            if ($sumAsset) {
+                $dlHeaders = @{ "User-Agent" = "MaithilArt-Deployer"; "Accept" = "application/octet-stream"; "Authorization" = "Bearer $($env:GITHUB_TOKEN)" }
+                Invoke-WebRequest -Uri $sumAsset.url -Headers $dlHeaders -OutFile $sumFile
+            }
+        }
+    } finally {
+        $ProgressPreference = $prevProgress
     }
     Verify-JarIntegrity -TargetDir $StagingDir
 

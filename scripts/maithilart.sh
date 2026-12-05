@@ -314,46 +314,62 @@ download_jars() {
     auth_header=(-H "Authorization: Bearer $GITHUB_TOKEN")
   fi
 
-  local api_url="https://api.github.com/repos/$repo/releases/latest"
+  local direct_base="https://github.com/$repo/releases/latest/download"
   if [[ "$tag" != "latest" ]]; then
-    api_url="https://api.github.com/repos/$repo/releases/tags/$tag"
+    direct_base="https://github.com/$repo/releases/download/$tag"
   fi
 
-  local json="" missing=0
-  for try in 1 2 3 4; do
-    log_info "Fetching release metadata from $api_url..."
-    json="$(curl -fsSL "${auth_header[@]}" -H "User-Agent: MaithilArt-Deployer" "$api_url")"
-    missing=0
-    for entry in "${SERVICES[@]}"; do
-      IFS=':' read -r name _port _phase _heap <<< "$entry"
-      local check_url
-      check_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='${name}.jar'),''))")"
-      if [[ -z "$check_url" ]]; then
-        missing=1
-        break
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    local api_url="https://api.github.com/repos/$repo/releases/latest"
+    if [[ "$tag" != "latest" ]]; then
+      api_url="https://api.github.com/repos/$repo/releases/tags/$tag"
+    fi
+
+    local json="" missing=0
+    for try in 1 2 3 4; do
+      log_info "Fetching release metadata from $api_url..."
+      json="$(curl -fsSL "${auth_header[@]}" -H "User-Agent: MaithilArt-Deployer" "$api_url")"
+      missing=0
+      for entry in "${SERVICES[@]}"; do
+        IFS=':' read -r name _port _phase _heap <<< "$entry"
+        local check_url
+        check_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='${name}.jar'),''))")"
+        if [[ -z "$check_url" ]]; then
+          missing=1
+          break
+        fi
+      done
+      (( missing == 0 )) && break
+      if (( try < 4 )); then
+        log_warn "Release assets still uploading; retrying in 10s ($try/4)..."
+        sleep 10
       fi
     done
-    (( missing == 0 )) && break
-    if (( try < 4 )); then
-      log_warn "Release assets still uploading; retrying in 10s ($try/4)..."
-      sleep 10
+
+    for entry in "${SERVICES[@]}"; do
+      IFS=':' read -r name _port _phase _heap <<< "$entry"
+      local asset_url
+      asset_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='${name}.jar'),''))")"
+      [[ -n "$asset_url" ]] || { log_err "Asset ${name}.jar not found in release"; exit 1; }
+      log_info "Downloading ${name}.jar..."
+      curl -fSL "${auth_header[@]}" -H "Accept: application/octet-stream" -o "$JAR_DIR/${name}.jar.tmp" "$asset_url"
+      mv -f "$JAR_DIR/${name}.jar.tmp" "$JAR_DIR/${name}.jar"
+    done
+
+    local sum_url
+    sum_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='SHA256SUMS.txt'),''))")"
+    if [[ -n "$sum_url" ]]; then
+      curl -fSL "${auth_header[@]}" -H "Accept: application/octet-stream" -o "$JAR_DIR/SHA256SUMS.txt" "$sum_url"
     fi
-  done
-
-  for entry in "${SERVICES[@]}"; do
-    IFS=':' read -r name _port _phase _heap <<< "$entry"
-    local asset_url
-    asset_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='${name}.jar'),''))")"
-    [[ -n "$asset_url" ]] || { log_err "Asset ${name}.jar not found in release"; exit 1; }
-    log_info "Downloading ${name}.jar..."
-    curl -fSL "${auth_header[@]}" -H "Accept: application/octet-stream" -o "$JAR_DIR/${name}.jar.tmp" "$asset_url"
-    mv -f "$JAR_DIR/${name}.jar.tmp" "$JAR_DIR/${name}.jar"
-  done
-
-  local sum_url
-  sum_url="$(echo "$json" | python3 -c "import sys,json; data=json.load(sys.stdin); print(next((a['url'] for a in data.get('assets',[]) if a['name']=='SHA256SUMS.txt'),''))")"
-  if [[ -n "$sum_url" ]]; then
-    curl -fSL "${auth_header[@]}" -H "Accept: application/octet-stream" -o "$JAR_DIR/SHA256SUMS.txt" "$sum_url"
+  else
+    log_info "Downloading public release assets directly from $direct_base (no API rate limit)..."
+    for entry in "${SERVICES[@]}"; do
+      IFS=':' read -r name _port _phase _heap <<< "$entry"
+      log_info "Downloading ${name}.jar..."
+      curl -fSL -H "User-Agent: MaithilArt-Deployer" -o "$JAR_DIR/${name}.jar.tmp" "$direct_base/${name}.jar"
+      mv -f "$JAR_DIR/${name}.jar.tmp" "$JAR_DIR/${name}.jar"
+    done
+    curl -fSL -H "User-Agent: MaithilArt-Deployer" -o "$JAR_DIR/SHA256SUMS.txt" "$direct_base/SHA256SUMS.txt" || true
   fi
   verify_jars
 }
