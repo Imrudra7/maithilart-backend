@@ -7,6 +7,7 @@ import in.maithilart.batch.dto.response.ApiResponse;
 import in.maithilart.batch.dto.response.JobExecutionResponse;
 import in.maithilart.batch.entity.JobExecutionRecord;
 import in.maithilart.batch.service.JobExecutionService;
+import in.maithilart.common.security.MaithilPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springdoc.core.annotations.ParameterObject;
@@ -15,10 +16,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/executions")
+@RequestMapping("/batch/api/admin/v1/executions")
+@PreAuthorize("hasRole('ADMIN')")
 @Tag(name = "Job Execution & Monitoring", description = "APIs for triggering runs, tracking real-time status, step metrics, and viewing history")
 public class JobExecutionController {
 
@@ -33,9 +37,17 @@ public class JobExecutionController {
     public ResponseEntity<ApiResponse<JobExecutionResponse>> triggerJob(
             @PathVariable Long jobId,
             @RequestParam(defaultValue = "false") boolean async,
-            @RequestBody(required = false) JobTriggerRequest request) {
+            @RequestBody(required = false) JobTriggerRequest request,
+            Authentication authentication) {
 
-        String triggeredBy = (request != null && request.getTriggeredBy() != null) ? request.getTriggeredBy() : "FRONTEND_ADMIN";
+        String actorFallback = "HAATMANAGER_ADMIN";
+        if (authentication != null && authentication.getPrincipal() instanceof MaithilPrincipal principal
+                && principal.getEmail() != null && !principal.getEmail().isBlank()) {
+            actorFallback = principal.getEmail();
+        }
+        String triggeredBy = (request != null && request.getTriggeredBy() != null && !request.getTriggeredBy().isBlank())
+                ? request.getTriggeredBy()
+                : actorFallback;
         var params = (request != null) ? request.getParameters() : null;
 
         if (async) {
