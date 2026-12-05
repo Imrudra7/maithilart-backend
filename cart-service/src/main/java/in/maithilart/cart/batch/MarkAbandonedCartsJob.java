@@ -35,13 +35,15 @@ public class MarkAbandonedCartsJob implements MaithilBatchJob {
     @Override
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
-        int inactivityHours = BatchParamHelper.getInt(parameters, "inactivityHours", 24);
+        int inactivityHours = Math.max(1, BatchParamHelper.getIntAny(
+                parameters, 24, "inactiveHours", "inactivityHours"));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(inactivityHours, ChronoUnit.HOURS);
 
         List<Cart> abandoned = cartRepository.findAll().stream()
                 .filter(c -> MaithilConstants.CART_STATUS_ACTIVE.equalsIgnoreCase(c.getStatus()))
                 .filter(c -> c.getUpdatedAt() != null && c.getUpdatedAt().isBefore(cutoff))
+                .filter(c -> !cartItemRepository.findByCartId(c.getCartId()).isEmpty())
                 .toList();
 
         if (!dryRun) {
@@ -61,7 +63,7 @@ public class MarkAbandonedCartsJob implements MaithilBatchJob {
         return BatchJobExecutionResult.ok(
                 (dryRun ? "[DRY RUN] Found " : "Marked ") + abandoned.size() + " carts as ABANDONED",
                 abandoned.size(),
-                Map.of("inactivityHours", inactivityHours, "dryRun", dryRun)
+                Map.of("inactiveHours", inactivityHours, "inactivityHours", inactivityHours, "dryRun", dryRun)
         );
     }
 

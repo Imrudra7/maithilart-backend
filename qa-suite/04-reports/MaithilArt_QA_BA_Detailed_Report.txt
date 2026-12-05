@@ -1,25 +1,26 @@
 ==============================================================================================================
 MAITHILART FULL-STACK QA & BUSINESS ANALYSIS COMPREHENSIVE REPORT
-Generated At : 2026-12-05T11:06:16.779Z
+Generated At : 2026-12-05T12:34:00.338Z
 Target URL   : http://127.0.0.1:8083 (API Gateway -> 11 Live Microservices)
 QA Suite Dir : C:\GIT\maithilart-backend\qa-suite
 ==============================================================================================================
 
 1. EXECUTIVE SUMMARY
 --------------------------------------------------------------------------------------------------------------
-- Total Functional & Resilience Test Cases Executed : 75
-  * PASS      : 75 (100%)
+- Total Functional & Resilience Test Cases Executed : 93
+  * PASS      : 93 (100%)
   * FAIL      : 0
   * KNOWN_BUG : 0
   * WARN      : 0
-- Total Confirmed Bugs Logged in Defect Ledger    : 22 (5 CRITICAL/P0, 6 HIGH/P1, 3 MEDIUM/P2)
-- Production Readiness Verdict (Senior QA + BA)   : VERIFIED PASS (75/75 tests passing after SDE fixes & live redeployment).
+- Total Confirmed Bugs Logged in Defect Ledger    : 31 (5 CRITICAL/P0, 6 HIGH/P1, 3 MEDIUM/P2)
+- Production Readiness Verdict (Senior QA + BA)   : VERIFIED PASS (93/93 tests passing after SDE fixes & live redeployment).
 
 Suite Summary:
   Auth & User Profile Suite                    | Total=13  PASS=13  FAIL=0   BUG=0   WARN=0
   Cart Lifecycle & Business Rules Suite        | Total=7   PASS=7   FAIL=0   BUG=0   WARN=0
   Catalog & Discovery Suite                    | Total=6   PASS=6   FAIL=0   BUG=0   WARN=0
   Main E2E Product Buying Journey Suite        | Total=16  PASS=16  FAIL=0   BUG=0   WARN=0
+  All Microservices & Batch Automation Suite   | Total=18  PASS=18  FAIL=0   BUG=0   WARN=0
   Notification & Preferences Suite             | Total=4   PASS=4   FAIL=0   BUG=0   WARN=0
   Order & Checkout E2E Suite                   | Total=8   PASS=8   FAIL=0   BUG=0   WARN=0
   Payment & Webhook Security Suite             | Total=6   PASS=6   FAIL=0   BUG=0   WARN=0
@@ -91,6 +92,13 @@ Suite Summary:
   ! Deviated Spec    : Cart enforces live stock & cap=100; OrderService synchronously reserves & releases stock atomically alongside EventBus.
   * Business Impact  : Zero overselling, zero phantom pending orders, zero double-payments, and immediate post-payment cart clearing.
   > Recommendation   : Run test-e2e-buying-journey.mjs as mandatory gate before every release push.
+
+[DOMAIN: Microservices & Batch Automation] (All 11 Microservices Health/Admin/RBAC + Batch Bean Discovery + 28+ Catalog Jobs + SQL DDL Guard)
+  + Working          : PASS (MS-01..MS-18): Admin gates, locked-account refresh block (403), category missing-parent 404, inventory negative floor (400), DDL verify rejection, 9-service bean discovery, and all catalog batch jobs completed cleanly.
+  - Not Working      : None open after BUG-23..BUG-31 fixes.
+  ! Deviated Spec    : Batch jobs now share aligned parameter contracts with BatchJobCatalogSeeder and preserve active carts, paid orders, processing reservations, and settled audit records.
+  * Business Impact  : Zero silent negative data impact across batch automation runs and full per-service operational verification.
+  > Recommendation   : Keep dryRun safety verification enabled in QA regression suite on every push.
 
 3. COMPLETE DEFECT LEDGER (14 VERIFIED BUGS)
 --------------------------------------------------------------------------------------------------------------
@@ -248,270 +256,387 @@ BUG-22 [MEDIUM / P2] [PARTIAL / DEVIATED] (user-service) - Stored XSS Markup Acc
   Fix Spec   : Add @Size bounds + @Valid on UserProfileRequest/Controller and reject unsafe HTML/event-handler markup in UserProfileService returning 400 INVALID_DATA.
   Dev Changes: Added @Size constraints + @Valid on UserProfileRequest/UserProfileController and HTML/XSS input guard in UserProfileService returning clean 400 INVALID_DATA.
 
+BUG-23 [CRITICAL / P0] [NOT WORKING] (order-service, inventory-service, payment-service, cart-service, batch-service) - Batch Job Parameter Key Mismatches Silently Ignored Seeded Cutoffs & DryRun Flags => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-13, MS-14, MS-16, MS-17
+  Observed   : BatchJobCatalogSeeder configured timeoutMinutes/staleHours/dryRun/reservationTtlMinutes/olderThanMinutes/inactiveHours/expireDays/purgeDays, while bean classes read cutoffMinutes/slaHours/autoCancel/reservationTimeoutMinutes/minAgeMinutes/inactivityHours/retentionDays—causing custom job overrides and dryRun flags to be silently ignored.
+  Root Cause : Verified across BatchJobCatalogSeeder.java and all 6 affected MaithilBatchJob beans.
+  Fix Spec   : Support both seeded parameter names and existing bean keys uniformly via BatchParamHelper.getIntAny/getBooleanAny helpers.
+  Dev Changes: Added BatchParamHelper.getIntAny/getBooleanAny and aligned parameter keys across order, inventory, payment, and cart batch beans with BatchJobCatalogSeeder.
+
+BUG-24 [CRITICAL / P0] [NOT WORKING] (cart-service) - MarkAbandonedCartsJob Wiped Returning Users' Carts & Sync/Purge Batch Jobs Risked Data Loss => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-16, MS-05
+  Observed   : 1) MarkAbandonedCartsJob moved carts to ABANDONED while CartService only queried ACTIVE, causing returning users to see empty carts & create duplicates; 2) ExpireAndPurgeOldCartsJob deleted ABANDONED carts directly instead of two-stage ABANDONED->EXPIRED (expireDays) then purge (purgeDays); 3) SyncCartWithInactiveProductsJob didn't guard upstream product-service errors or inactive variants.
+  Root Cause : Verified in CartService.java, MarkAbandonedCartsJob.java, ExpireAndPurgeOldCartsJob.java, and SyncCartWithInactiveProductsJob.java.
+  Fix Spec   : Reactivate ABANDONED carts transparently in CartService, separate expireDays vs purgeDays stages, skip empty abandoned carts, and abort sync safely if product-service fails.
+  Dev Changes: CartService transparently reactivates ABANDONED carts, MarkAbandonedCartsJob skips empty carts, ExpireAndPurgeOldCartsJob splits expireDays vs purgeDays stages, and SyncCartWithInactiveProductsJob guards upstream errors & variants.
+
+BUG-25 [CRITICAL / P0] [NOT WORKING] (payment-service, order-service, notification-service) - ReconcilePendingPaymentsJob Confirmed Cancelled Orders & Skipped PAYMENT_SUCCESS Events => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-17
+  Observed   : When Razorpay reported captured status for an aged pending payment, ReconcilePendingPaymentsJob skipped pessimistic row locking, never checked if the order was already ORDER_CANCELLED (re-confirming cancelled oversold orders), omitted paymentStatus=PAYMENT_SUCCESS, skipped cart clearing, and never published PAYMENT_SUCCESS EventBus events.
+  Root Cause : Verified in ReconcilePendingPaymentsJob.java lines 69-77.
+  Fix Spec   : Lock transaction row, check existing order status cleanly (flag LATE_CAPTURE_ON_CANCELLED_ORDER instead of confirming cancelled orders), pass PAYMENT_SUCCESS, clear cart, and publish PAYMENT_SUCCESS.
+  Dev Changes: ReconcilePendingPaymentsJob now acquires row lock, flags late captures on already-cancelled orders, updates paymentStatus=PAYMENT_SUCCESS, clears cart, and publishes PAYMENT_SUCCESS EventBus event.
+
+BUG-26 [CRITICAL / P0] [NOT WORKING] (inventory-service, product-service) - Batch Jobs Released Processing Order Stock, Deactivated Reserved SKUs & Deleted Open Ledgers => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-14, MS-15
+  Observed   : 1) ReleaseExpiredStockReservationsJob forgot ORDER_PROCESSING, ORDER_OUT_FOR_DELIVERY & paid orders; 2) DeactivateZeroStockProductsJob only checked availableQuantity==0, disabling live SKUs with reservedQuantity>0 in active checkouts; 3) ArchiveOldStockMovementsJob had no min retention clamp and could delete unsettled ORDER_RESERVED ledger rows.
+  Root Cause : Verified in ReleaseExpiredStockReservationsJob.java, DeactivateZeroStockProductsJob.java, and ArchiveOldStockMovementsJob.java.
+  Fix Spec   : Protect processing/out-for-delivery/paid reservations, keep products active when available+reserved>0, clamp movement archive >=7d and protect unsettled ORDER_RESERVED rows.
+  Dev Changes: Protected processing/out-for-delivery/paid order reservations, preserved products with reservedQuantity > 0 in DeactivateZeroStockProductsJob, and clamped stock movement archiving >=7d protecting unsettled reserves.
+
+BUG-27 [HIGH / P1] [NOT WORKING] (order-service) - Order Batch Jobs Lacked Locking, Skipped Sync Stock Release & Auto-Cancelled Paid Orders => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-13
+  Observed   : CancelUnpaidPendingOrdersJob skipped pessimistic locks and synchronous inventoryClient.releaseOrder(); AutoCancelStuckProcessingOrdersJob could cancel prepaid PAYMENT_SUCCESS orders without refund/review safeguards.
+  Root Cause : Verified in CancelUnpaidPendingOrdersJob.java and AutoCancelStuckProcessingOrdersJob.java.
+  Fix Spec   : Use findLockedById + synchronous inventory release in both jobs and skip prepaid orders in stuck-order auto-cancel unless cancelPaidOrders=true with MANUAL_REFUND_REQUIRED audit.
+  Dev Changes: CancelUnpaidPendingOrdersJob & AutoCancelStuckProcessingOrdersJob now use findLockedById + synchronous inventory release and protect paid orders from silent auto-cancellation.
+
+BUG-28 [HIGH / P1] [PARTIAL / DEVIATED] (payment-service) - RetryFailedRefundsJob Looped Infinitely; Webhook Purge Allowed Zero-Day Wipe => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-17
+  Observed   : RetryFailedRefundsJob ignored maxAttempts with no attempt tracking (retrying broken refunds forever), ExpireStalePaymentAttemptsJob allowed 0m cutoffs without locking, and PurgeOldWebhookLogsJob could wipe today's idempotency logs.
+  Root Cause : Verified in RetryFailedRefundsJob.java, ExpireStalePaymentAttemptsJob.java, and PurgeOldWebhookLogsJob.java.
+  Fix Spec   : Track attempts in refund reason and escalate to MANUAL_REVIEW_REQUIRED at maxAttempts; enforce >=5m expiry lock & >=7d webhook retention clamp.
+  Dev Changes: RetryFailedRefundsJob enforces maxAttempts escalation to MANUAL_REVIEW_REQUIRED, ExpireStalePaymentAttemptsJob locks & clamps >=5m, and PurgeOldWebhookLogsJob enforces >=7d retention.
+
+BUG-29 [HIGH / P1] [NOT WORKING] (auth-service) - Disabled/Locked User Could Refresh Tokens & Revoked Tokens Bypassed Grace Retention => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-01
+  Observed   : RefreshController never checked user.isEnabled() or user.isAccountLocked() before issuing fresh tokens; PurgeExpiredRefreshTokensJob query deleted all revoked tokens immediately regardless of graceDays.
+  Root Cause : Verified in RefreshController.java line 60 and RefreshTokenRepository.java line 37.
+  Fix Spec   : Reject & revoke refresh tokens when user is disabled/locked (403 FORBIDDEN) and restrict token purge strictly to expiresAt < cutoff.
+  Dev Changes: RefreshController now blocks and revokes tokens for disabled/locked accounts (403 FORBIDDEN), and RefreshTokenRepository enforces grace cutoff retention.
+
+BUG-30 [MEDIUM / P2] [PARTIAL / DEVIATED] (product-service, inventory-service, batch-service) - Category Parent Not-Found 500, Inventory Stats Full Scan & Batch SQL DDL Execution Exposure => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-03, MS-04, MS-12
+  Observed   : CategoryService.createCategory threw raw RuntimeException (HTTP 500) on missing parentId; InventoryAdminService.stats() called findAll() instead of DB count; batch QueryCreatorEngine/QueryJobExecutor allowed DDL keywords (DROP/TRUNCATE/ALTER).
+  Root Cause : Verified in CategoryService.java, InventoryAdminService.java, QueryCreatorEngine.java & QueryJobExecutor.java.
+  Fix Spec   : Return 404 DATA_NOT_FOUND in CategoryService, add countByReservedQuantityGreaterThan(0) query, and block DDL/privilege keywords in QueryCreatorEngine & QueryJobExecutor.
+  Dev Changes: CategoryService throws 404 DATA_NOT_FOUND, VariantStockRepository adds countByReservedQuantityGreaterThan(0), and QueryCreatorEngine/QueryJobExecutor reject DDL statements.
+
+BUG-31 [CRITICAL / P0] [NOT WORKING] (maithil-common, batch-service) - Batch Cross-Schema Query Verify Corrupted HikariCP Pool & Triggered Subsequent Batch Trigger 500s => FIXED | FIXED & VERIFIED (PASS)
+  Evidence   : MS-12, MS-13, MS-14
+  Observed   : Calling POST /batch/api/admin/v1/jobs/query/verify with targetSchema caused LoggingAspect -> LogPayloadFormatter.mapper.valueToTree(HikariProxyConnection) to invoke live JDBC getters, desyncing PgJDBC wire protocol packets, and DynamicDataSourceManager left SET search_path & autoCommit altered on borrowed BatchServiceHikariPool connections — crashing subsequent job triggers with 500 relation/resultset errors.
+  Root Cause : Observed live in MS-12 -> MS-13/MS-14 failure (batch-service-error.log: NoSuchElementException in PgJDBC QueryExecutorImpl & wrong search_path).
+  Fix Spec   : Skip JDBC Wrapper/Connection/DataSource/Statement/ResultSet/Hikari objects in LogPayloadFormatter, and wrap DynamicDataSourceManager connections to reset schema & autoCommit cleanly before close().
+  Dev Changes: LogPayloadFormatter now skips live JDBC Connection/DataSource/Statement/ResultSet/Hikari proxies, and DynamicDataSourceManager wraps returned connections to restore original schema/search_path and autoCommit before returning to HikariCP.
+
 4. THROUGHPUT, SCALABILITY & DATA-VOLUME TEST RESULTS (k6: DAWN -> DUSK & SMALL -> LARGE)
 --------------------------------------------------------------------------------------------------------------
 Stage 1 - Dawn Baseline [PASS]
   Profile    : 5 VUs constant, 15s (Public Category + Catalog + Detail)
-  Load/Rate  : MaxVUs=5 | TotalReqs=412 | Throughput=26.57 req/s | Failed=0% (0 fails) | DataRecv=1581.2 KB
-  Latency ms : avg=18.46 | med=14.66 | p(90)=33.27 | p(95)=40.42 | max=80.46
-  Checks     : Passes=411 | Fails=0 | Breakdown=[category tree 200: 137/137 | catalog all 200: 137/137 | product slug 200: 137/137]
+  Load/Rate  : MaxVUs=5 | TotalReqs=415 | Throughput=26.87 req/s | Failed=0% (0 fails) | DataRecv=1592.66 KB
+  Latency ms : avg=16.79 | med=12.96 | p(90)=29.3 | p(95)=32.33 | max=69.39
+  Checks     : Passes=414 | Fails=0 | Breakdown=[category tree 200: 138/138 | catalog all 200: 138/138 | product slug 200: 138/138]
   Threshold  : http_req_duration p(95) < 1200ms; failed < 2%
 
 Stage 2 - Dawn to Dusk Ramp [PASS]
   Profile    : 5 -> 10 -> 35 -> 80 -> 200 -> 15 VUs (Public Browsing Ramp)
-  Load/Rate  : MaxVUs=200 | TotalReqs=10975 | Throughput=198.13 req/s | Failed=0% (0 fails) | DataRecv=42513.25 KB
-  Latency ms : avg=302.08 | med=249.83 | p(90)=630.98 | p(95)=781.15 | max=3731.09
-  Checks     : Passes=10974 | Fails=0 | Breakdown=[cat list 200: 3658/3658 | catalog all 200: 3658/3658 | detail 200: 3658/3658]
+  Load/Rate  : MaxVUs=200 | TotalReqs=11092 | Throughput=200.45 req/s | Failed=0% (0 fails) | DataRecv=42973.72 KB
+  Latency ms : avg=302.36 | med=174.79 | p(90)=548.27 | p(95)=701.31 | max=10457.47
+  Checks     : Passes=11091 | Fails=0 | Breakdown=[cat list 200: 3701/3701 | catalog all 200: 3696/3696 | detail 200: 3694/3694]
   Threshold  : http_req_duration p(95) < 2500ms; failed < 5%
 
 Stage 3 - Peak Authenticated Spike [PASS]
   Profile    : 10 -> 40 -> 100 -> 10 VUs (auth/me, cart, orders, wishlist, notif/prefs)
-  Load/Rate  : MaxVUs=100 | TotalReqs=4889 | Throughput=190.08 req/s | Failed=0% (0 fails) | DataRecv=4306.61 KB
-  Latency ms : avg=246.69 | med=213.62 | p(90)=467.15 | p(95)=569.95 | max=1132.47
-  Checks     : Passes=4885 | Fails=0 | Breakdown=[auth/me 200: 977/977 | cart 200: 977/977 | orders 200: 977/977 | wishlist 200: 977/977 | notif prefs 200: 977/977]
+  Load/Rate  : MaxVUs=100 | TotalReqs=5614 | Throughput=219.33 req/s | Failed=0% (0 fails) | DataRecv=4943.79 KB
+  Latency ms : avg=205.17 | med=172.55 | p(90)=376.49 | p(95)=456.94 | max=1157.02
+  Checks     : Passes=5610 | Fails=0 | Breakdown=[auth/me 200: 1122/1122 | cart 200: 1122/1122 | orders 200: 1122/1122 | wishlist 200: 1122/1122 | notif prefs 200: 1122/1122]
   Threshold  : http_req_duration p(95) < 2500ms; failed < 5%
 
 Stage 4 - Small vs Large Payload Scaling [PASS (Observation)]
   Profile    : Sequential 15 VUs x 15s each: health vs category tree vs full catalog
-  Load/Rate  : MaxVUs=45 | TotalReqs=3166 | Throughput=67.24 req/s | Failed=0% (0 fails) | DataRecv=11497.77 KB
-  Latency ms : avg=14.02 | med=10.72 | p(90)=18.09 | p(95)=25.3 | max=462.58
-  Checks     : Passes=3166 | Fails=0 | Breakdown=[health 200: 1095/1095 | category tree 200: 1053/1053 | full catalog 200: 1018/1018]
+  Load/Rate  : MaxVUs=45 | TotalReqs=3178 | Throughput=67.34 req/s | Failed=0% (0 fails) | DataRecv=11545.13 KB
+  Latency ms : avg=13.49 | med=10.17 | p(90)=19.35 | p(95)=23.75 | max=382.91
+  Checks     : Passes=3178 | Fails=0 | Breakdown=[health 200: 1096/1096 | category tree 200: 1060/1060 | full catalog 200: 1022/1022]
   Threshold  : Comparative throughput & tail latency observation
 
 Key Scalability Insights (Latest Run):
-  - Stage 1 - Dawn Baseline: 412 reqs @ 26.57 req/s, failed=0%, med=14.66ms, p(95)=40.42ms, max=80.46ms [PASS]
-  - Stage 2 - Dawn to Dusk Ramp: 10975 reqs @ 198.13 req/s, failed=0%, med=249.83ms, p(95)=781.15ms, max=3731.09ms [PASS]
-  - Stage 3 - Peak Authenticated Spike: 4889 reqs @ 190.08 req/s, failed=0%, med=213.62ms, p(95)=569.95ms, max=1132.47ms [PASS]
-  - Stage 4 - Small vs Large Payload Scaling: 3166 reqs @ 67.24 req/s, failed=0%, med=10.72ms, p(95)=25.3ms, max=462.58ms [PASS (Observation)]
+  - Stage 1 - Dawn Baseline: 415 reqs @ 26.87 req/s, failed=0%, med=12.96ms, p(95)=32.33ms, max=69.39ms [PASS]
+  - Stage 2 - Dawn to Dusk Ramp: 11092 reqs @ 200.45 req/s, failed=0%, med=174.79ms, p(95)=701.31ms, max=10457.47ms [PASS]
+  - Stage 3 - Peak Authenticated Spike: 5614 reqs @ 219.33 req/s, failed=0%, med=172.55ms, p(95)=456.94ms, max=1157.02ms [PASS]
+  - Stage 4 - Small vs Large Payload Scaling: 3178 reqs @ 67.34 req/s, failed=0%, med=10.17ms, p(95)=23.75ms, max=382.91ms [PASS (Observation)]
 
-5. COMPLETE EXECUTED TEST CASE LOG (75 CASES)
+5. COMPLETE EXECUTED TEST CASE LOG (93 CASES)
 --------------------------------------------------------------------------------------------------------------
-AUTH-01    | PASS       | auth-service      | HTTP=201      | 656.15ms   | Register new customer with valid fields & termsAccepted=true
+AUTH-01    | PASS       | auth-service      | HTTP=201      | 624.03ms   | Register new customer with valid fields & termsAccepted=true
            Expected: 201 Created with RegisterResponse
-           Actual  : HTTP 201 (auth.1796468609294.i07wub@example.com)
-AUTH-02    | PASS       | auth-service      | HTTP=409      | 55.82ms    | Reject duplicate email registration
+           Actual  : HTTP 201 (auth.1796473865676.vaxe0j@example.com)
+AUTH-02    | PASS       | auth-service      | HTTP=409      | 48.71ms    | Reject duplicate email registration
            Expected: 4xx rejecting duplicate email
-           Actual  : HTTP 409: Email auth.1796468609294.i07wub@example.com is already registered.
-AUTH-03    | PASS       | auth-service      | HTTP=400      | 80.43ms    | Reject weak password (<8 chars), invalid phone, termsAccepted=false
+           Actual  : HTTP 409: Email auth.1796473865676.vaxe0j@example.com is already registered.
+AUTH-03    | PASS       | auth-service      | HTTP=400      | 61.89ms    | Reject weak password (<8 chars), invalid phone, termsAccepted=false
            Expected: 400 Bad Request from @Valid constraints
            Actual  : HTTP 400
-AUTH-04    | PASS       | auth-service      | HTTP=400      | 157.4ms    | Reject wrong password login on /auth/login
+AUTH-04    | PASS       | auth-service      | HTTP=400      | 172.08ms   | Reject wrong password login on /auth/login
            Expected: 401 Unauthorized without setting auth cookies
            Actual  : HTTP 400: Invalid credentials
-AUTH-05    | PASS       | auth-service      | HTTP=403      | 175.33ms   | Reject standard USER on /auth/admin/login with 403 Forbidden
+AUTH-05    | PASS       | auth-service      | HTTP=403      | 182.11ms   | Reject standard USER on /auth/admin/login with 403 Forbidden
            Expected: 403 Forbidden (ACCESS_DENIED)
            Actual  : HTTP 403: Bhai, is area mein ADMIN hi allowed hain!
-AUTH-06    | PASS       | auth-service      | HTTP=200      | 137.88ms   | Login on /auth/login sets HttpOnly accessToken & refreshToken cookies
+AUTH-06    | PASS       | auth-service      | HTTP=200      | 132.12ms   | Login on /auth/login sets HttpOnly accessToken & refreshToken cookies
            Expected: 200 OK + accessToken & refreshToken cookies
            Actual  : HTTP 200, cookies=[accessToken, refreshToken]
-AUTH-07    | PASS       | auth-service      | HTTP=200      | 159.31ms   | Fetch /auth/me authenticated user details via gateway JWT filter
+AUTH-07    | PASS       | auth-service      | HTTP=200      | 160.39ms   | Fetch /auth/me authenticated user details via gateway JWT filter
            Expected: 200 OK with id, email, fullName, roles
-           Actual  : HTTP 200 id=eb279e3d-47da-4879-9968-49f1af1b5ff0, roles=["USER"]
-AUTH-08    | PASS       | auth-service      | HTTP=200      | 57.34ms    | Refresh session token cleanly on /auth/refresh
+           Actual  : HTTP 200 id=dd24d8fe-86b0-4665-a72d-268cc81edd07, roles=["USER"]
+AUTH-08    | PASS       | auth-service      | HTTP=200      | 59.43ms    | Refresh session token cleanly on /auth/refresh
            Expected: 200 OK with rotated accessToken cookie
            Actual  : HTTP 200
-USER-01    | PASS       | user-service      | HTTP=200      | 286.8ms    | Fetch auto-provisioned profile on GET /user/api/profile
+USER-01    | PASS       | user-service      | HTTP=200      | 336.3ms    | Fetch auto-provisioned profile on GET /user/api/profile
            Expected: 200 OK with fullName, email, addresses
            Actual  : HTTP 200 fullName=Ananya Mishra
-USER-02    | PASS       | user-service      | HTTP=200      | 174.36ms   | Update addresses, bio, and phone on PUT /user/api/profile
+USER-02    | PASS       | user-service      | HTTP=200      | 177.59ms   | Update addresses, bio, and phone on PUT /user/api/profile
            Expected: 200 OK returning 2 persisted addresses
            Actual  : HTTP 200 addresses=2
-USER-03    | PASS       | user-service      | HTTP=200      | 462.12ms   | Toggle add, fetch, toggle remove, and clear wishlist
+USER-03    | PASS       | user-service      | HTTP=200      | 462.45000  | Toggle add, fetch, toggle remove, and clear wishlist
            Expected: Wishlist add -> verify -> remove works cleanly
            Actual  : Add=true, count=1, remove->count=0
-USER-04    | PASS       | user-service      | HTTP=400      | 66.22ms    | Reject blank productSlug/productName on POST /user/api/wishlist/toggle
+USER-04    | PASS       | user-service      | HTTP=400      | 61.36ms    | Reject blank productSlug/productName on POST /user/api/wishlist/toggle
            Expected: 400 Bad Request from @Valid WishlistItemRequest
            Actual  : HTTP 400
-AUTH-09    | PASS       | auth-service      | HTTP=401      | 136.71ms   | POST /auth/logout clears cookie and blacklists accessToken JTI in Redis
+AUTH-09    | PASS       | auth-service      | HTTP=401      | 138.35ms   | POST /auth/logout clears cookie and blacklists accessToken JTI in Redis
            Expected: Logout 200 + blacklisted JWT rejected on replay (401)
            Actual  : Logout=200, replay=401
-CART-01    | PASS       | cart-service      | HTTP=200      | 189.12ms   | GET /cart/api on brand new user before any addToCart
+CART-01    | PASS       | cart-service      | HTTP=200      | 184.41ms   | GET /cart/api on brand new user before any addToCart
            Expected: 200 OK empty cart
            Actual  : HTTP 200
-CART-02    | PASS       | cart-service      | HTTP=200      | 297.25ms   | POST /cart/api adds product variant & computes subtotal + fees
+CART-02    | PASS       | cart-service      | HTTP=200      | 350.79ms   | POST /cart/api adds product variant & computes subtotal + fees
            Expected: 200 OK cart with 1 item, toPay > 0
-           Actual  : HTTP 200 cartItemId=efe07760-7fe9-4d32-95c8-9245d019bc1f, toPay=315
-CART-03    | PASS       | cart-service      | HTTP=200      | 153.03ms   | PATCH /cart/api increases qty 1->2 then decreases 2->1 using CART_INCREASE_ITEM / CART_DECREASE_ITEM
+           Actual  : HTTP 200 cartItemId=aaa1b2a0-43a2-40d1-8a5a-36782d19f7a0, toPay=315
+CART-03    | PASS       | cart-service      | HTTP=200      | 228.64999  | PATCH /cart/api increases qty 1->2 then decreases 2->1 using CART_INCREASE_ITEM / CART_DECREASE_ITEM
            Expected: Quantity transitions 1 -> 2 -> 1
            Actual  : qty after inc=2, after dec=1
-CART-04    | PASS       | cart-service      | HTTP=400      | 39.72ms    | PATCH /cart/api with unsupported method should return 400 (not null data)
+CART-04    | PASS       | cart-service      | HTTP=400      | 46.15ms    | PATCH /cart/api with unsupported method should return 400 (not null data)
            Expected: 4xx client error
            Actual  : HTTP 400
-CART-05    | PASS       | cart-service      | HTTP=403      | 59.77ms    | User B must NOT be able to mutate or delete User A's cartItemId
+CART-05    | PASS       | cart-service      | HTTP=403      | 72.62ms    | User B must NOT be able to mutate or delete User A's cartItemId
            Expected: Cross-user delete rejected; item preserved
            Actual  : HTTP 403, item preserved=true
-CART-06    | PASS       | cart-service      | HTTP=400      | 34.79ms    | POST /cart/api with quantity=-5 must reject invalid quantity (400)
+CART-06    | PASS       | cart-service      | HTTP=400      | 42.03ms    | POST /cart/api with quantity=-5 must reject invalid quantity (400)
            Expected: 400 validation error
            Actual  : HTTP 400
-CART-07    | PASS       | cart-service      | HTTP=200      | 44.49ms    | DELETE /cart/api/all clears user cart completely
+CART-07    | PASS       | cart-service      | HTTP=200      | 46.33ms    | DELETE /cart/api/all clears user cart completely
            Expected: 200 OK with empty items array and toPay=0
            Actual  : HTTP 200 items=0, toPay=0
-CAT-01     | PASS       | product-service   | HTTP=200      | 267.55ms   | GET /product/api/public/category/tree returns active hierarchical categories
+CAT-01     | PASS       | product-service   | HTTP=200      | 196.05ms   | GET /product/api/public/category/tree returns active hierarchical categories
            Expected: 200 OK with category tree array
            Actual  : HTTP 200, topCategories=2, bytes=1283
-CAT-02     | PASS       | product-service   | HTTP=200      | 102.86ms   | GET /product/api/public/category/list returns flat categories for dropdowns
+CAT-02     | PASS       | product-service   | HTTP=200      | 42.02ms    | GET /product/api/public/category/list returns flat categories for dropdowns
            Expected: 200 OK with category list
            Actual  : HTTP 200, count=5
-PROD-01    | PASS       | product-service   | HTTP=200      | 484.58ms   | GET /product/api/public/all returns active products with variants
+PROD-01    | PASS       | product-service   | HTTP=200      | 405.4ms    | GET /product/api/public/all returns active products with variants
            Expected: 200 OK with full active product catalog
            Actual  : HTTP 200, products=9, variants=16, payload=7.8KB
-PROD-02    | PASS       | product-service   | HTTP=200      | 79.94ms    | GET /product/api/public/{id} and /slug/{slug} return matching product
+PROD-02    | PASS       | product-service   | HTTP=200      | 75.520000  | GET /product/api/public/{id} and /slug/{slug} return matching product
            Expected: 200 OK matching exact product ID and slug
-           Actual  : byId=44.31ms, bySlug=35.63ms
-PROD-03    | PASS       | product-service   | HTTP=200      | 32.54ms    | GET /product/api/public/merchant/{id} resolves artisan profile
+           Actual  : byId=43.25ms, bySlug=32.27ms
+PROD-03    | PASS       | product-service   | HTTP=200      | 29.29ms    | GET /product/api/public/merchant/{id} resolves artisan profile
            Expected: 200 OK merchant details
            Actual  : HTTP 200 merchant=Annapurna Jha
-PROD-04    | PASS       | product-service   | HTTP=404/400  | 82.84ms    | Non-existent UUID & malformed UUID should return 404/400 (never 500)
+PROD-04    | PASS       | product-service   | HTTP=404/400  | 100.89ms   | Non-existent UUID & malformed UUID should return 404/400 (never 500)
            Expected: 404 / 400 clean error responses
            Actual  : nonExistent=404, malformed=400
-BUY-01     | PASS       | auth -> product   | HTTP=200      | 29.42ms    | Customer registers, logs in, lists catalog, opens product by slug & id with matching price/stock
+BUY-01     | PASS       | auth -> product   | HTTP=200      | 44.46ms    | Customer registers, logs in, lists catalog, opens product by slug & id with matching price/stock
            Expected: Register/Login + Catalog + Detail by slug/id return consistent active variant
-           Actual  : Opened slug=casual-shirt1-44be5, variant=f5342029-7353-4932-b5e9-c02a561fb0a4, stock=61
-BUY-02     | PASS       | cart-service      | HTTP=200      | 39.23ms    | Add product, increase qty via PATCH, merge via POST, decrease qty & verify fee/toPay math
+           Actual  : Opened slug=casual-shirt1-44be5, variant=f5342029-7353-4932-b5e9-c02a561fb0a4, stock=55
+BUY-02     | PASS       | cart-service      | HTTP=200      | 42.39ms    | Add product, increase qty via PATCH, merge via POST, decrease qty & verify fee/toPay math
            Expected: Accurate cart qty=2 and exact subtotal + fees -> toPay=465
            Actual  : qty=2, toPay=465
-BUY-03     | PASS       | cart-service      | HTTP=200      | 36.51ms    | Decreasing an item at qty=1 must remove it cleanly leaving an empty cart (toPay=0)
+BUY-03     | PASS       | cart-service      | HTTP=200      | 47.2ms     | Decreasing an item at qty=1 must remove it cleanly leaving an empty cart (toPay=0)
            Expected: items: [], toPay: 0
            Actual  : items=0, toPay=0
-BUY-04     | PASS       | cart-service      | HTTP=400/400  | 53.52ms    | Reject fake variantId, qty > 100, and qty exceeding available stock without breaking GET /cart/api
+BUY-04     | PASS       | cart-service      | HTTP=400/400  | 89.77ms    | Reject fake variantId, qty > 100, and qty exceeding available stock without breaking GET /cart/api
            Expected: Invalid/over-stock cart adds return 400 and keep cart uncorrupted
            Actual  : fake=400, overStock=400, cartHealth=200
-BUY-05     | PASS       | cart-service      | HTTP=200      | 73.42ms    | Add item(s), delete specific cartItemId via DELETE /cart/api/item, and re-add cleanly
+BUY-05     | PASS       | cart-service      | HTTP=200      | 104.62ms   | Add item(s), delete specific cartItemId via DELETE /cart/api/item, and re-add cleanly
            Expected: Single-item deletion & re-add succeed with exact cart recalculation
            Actual  : del=200, itemsAfterReAdd=1
-BUY-06     | PASS       | order-service     | HTTP=400/400  | 21.6ms     | Reject checkout when Idempotency-Key missing, pincode invalid, phone invalid, or cart empty
+BUY-06     | PASS       | order-service     | HTTP=400/400  | 24.06ms    | Reject checkout when Idempotency-Key missing, pincode invalid, phone invalid, or cart empty
            Expected: All invalid checkout payloads return 400 Bad Request
            Actual  : noKey=400, badPin=400, badPhone=400
-BUY-07     | PASS       | order-service     | HTTP=200      | 158.74ms   | Checkout creates ORDER_PAYMENT_PENDING matching cart items/toPay; pending-checkout exposes it
+BUY-07     | PASS       | order-service     | HTTP=200      | 167.46ms   | Checkout creates ORDER_PAYMENT_PENDING matching cart items/toPay; pending-checkout exposes it
            Expected: ORDER_PAYMENT_PENDING with matching line items, toPay, and pending-checkout pointer
-           Actual  : orderId=9d85c779-591e-405e-a75f-d70d23e1d86b, toPay=265
-BUY-08     | PASS       | order-service     | HTTP=200      | 87.81ms    | Update shipping address mid-checkout and verify re-POSTing order reuses same orderId with updated address
+           Actual  : orderId=fd866b25-784d-4d63-8ede-81bf3392101d, toPay=265
+BUY-08     | PASS       | order-service     | HTTP=200      | 168.29ms   | Update shipping address mid-checkout and verify re-POSTing order reuses same orderId with updated address
            Expected: Same pending orderId reused and shipping address synced
-           Actual  : reused=9d85c779-591e-405e-a75f-d70d23e1d86b, city=Patna
-BUY-09     | PASS       | order -> invento  | HTTP=200      | 118.59ms   | Modify qty while order pending -> new order cancels stale -> manual cancel -> immediate (<200ms) re-order succeeds
+           Actual  : reused=fd866b25-784d-4d63-8ede-81bf3392101d, city=Patna
+BUY-09     | PASS       | order -> invento  | HTTP=200      | 159.1ms    | Modify qty while order pending -> new order cancels stale -> manual cancel -> immediate (<200ms) re-order succeeds
            Expected: Stale order cancelled + manual cancel releases stock immediately for re-order
-           Actual  : cancelled=a3830f91-bb5c-4a56-9be1-9e6ed239536d, newOrder=e9649186-3346-4599-a93c-061565e74aea
-BUY-10     | PASS       | payment-service   | HTTP=403/400  | 60.07ms    | Reject payment by User B on User A's order and reject payment on an already-cancelled order
+           Actual  : cancelled=4b67cd92-6d61-483a-83c5-4fd81388c79e, newOrder=9d65251b-2f2e-4b42-9459-d69beafe6156
+BUY-10     | PASS       | payment-service   | HTTP=403/400  | 55.97ms    | Reject payment by User B on User A's order and reject payment on an already-cancelled order
            Expected: Cross-user payment & cancelled-order payment rejected with 4xx
            Actual  : crossUser=403, cancelledPay=400
-BUY-11     | PASS       | payment -> order  | HTTP=200      | 94.62ms    | Confirm COD payment, verify payment record, check Order -> ORDER_CONFIRMED/COD_PENDING & Cart -> empty
+BUY-11     | PASS       | payment -> order  | HTTP=200      | 109.42ms   | Confirm COD payment, verify payment record, check Order -> ORDER_CONFIRMED/COD_PENDING & Cart -> empty
            Expected: COD_CONFIRMED, Order=ORDER_CONFIRMED/COD_PENDING in /order/api, Cart empty
-           Actual  : orderId=e9649186-3346-4599-a93c-061565e74aea, orderStatus=ORDER_CONFIRMED, cartItems=0
-BUY-12     | PASS       | payment-service   | HTTP=400/400  | 48.48ms    | Re-submitting COD or Razorpay initiate on already-confirmed Order #1 must fail cleanly (400)
+           Actual  : orderId=9d65251b-2f2e-4b42-9459-d69beafe6156, orderStatus=ORDER_CONFIRMED, cartItems=0
+BUY-12     | PASS       | payment-service   | HTTP=400/400  | 47.88ms    | Re-submitting COD or Razorpay initiate on already-confirmed Order #1 must fail cleanly (400)
            Expected: Already-paid/confirmed orders reject additional payment initiation (4xx)
            Actual  : dupCod=400, dupOnline=400
-BUY-13     | PASS       | payment-service   | HTTP=200,400  | 264.86ms   | Fire 4 parallel POST /payment/api/cod calls with different Idempotency-Keys; only 1 succeeds, 0 500s
+BUY-13     | PASS       | payment-service   | HTTP=200,400  | 194.13ms   | Fire 4 parallel POST /payment/api/cod calls with different Idempotency-Keys; only 1 succeeds, 0 500s
            Expected: Exactly 1 HTTP 200 and remaining 400/409 with zero 500s
            Actual  : statuses=[200,400,400,400]
-BUY-14     | PASS       | order & cart      | HTTP=200      | 30.94ms    | pending-checkout returns null after payment; GET /order/api lists both confirmed orders cleanly
+BUY-14     | PASS       | order & cart      | HTTP=200      | 25.74ms    | pending-checkout returns null after payment; GET /order/api lists both confirmed orders cleanly
            Expected: pending-checkout=null, both confirmed orders present, cart empty
            Actual  : ordersCount=4, cartItems=0
-BUY-15     | PASS       | cart -> order ->  | HTTP=200      | 142.27ms   | Returning buyer immediately opens catalog, adds item again, checks out & cancels cleanly without interference from past orders
+BUY-15     | PASS       | cart -> order ->  | HTTP=200      | 131.86ms   | Returning buyer immediately opens catalog, adds item again, checks out & cancels cleanly without interference from past orders
            Expected: Returning customer creates clean new pending order independent of prior confirmed orders
-           Actual  : newPendingOrder=5a68e5f8-4b22-460c-bf87-4c972bc71bf7
-BUY-16     | PASS       | auth -> gateway   | HTTP=401/401  | 11.51ms    | After logout, session cannot mutate cart, place order, or read order history (401)
+           Actual  : newPendingOrder=1082620e-2919-4d01-9b56-e887525dce4b
+BUY-16     | PASS       | auth -> gateway   | HTTP=401/401  | 7.44ms     | After logout, session cannot mutate cart, place order, or read order history (401)
            Expected: 401 Unauthorized on Cart & Order endpoints after logout
            Actual  : cart=401, order=401
-NOTIF-01   | PASS       | notification-ser  | HTTP=200      | 475.74ms   | GET /notification/api/preferences returns channel & topic settings
+MS-01      | PASS       | auth-service      | HTTP=403      | 179.33ms   | Create temp admin, lock/disable it, and verify /auth/admin/refresh returns 403 and revokes token (BUG-29)
+           Expected: Security settings 200; disabled/locked admin /auth/admin/refresh rejected with 403
+           Actual  : security=200, disabledRefresh=403
+MS-02      | PASS       | user-service      | HTTP=200      | 83.09ms    | Verify GET/PUT /user/api/profile and wishlist isolation for authenticated user
+           Expected: 200 profile GET & PUT update
+           Actual  : GET=200, PUT=200
+MS-03      | PASS       | product-service   | HTTP=404/200  | 190.51000  | Non-existent parentId on POST /product/api/admin/category/create returns 404 (no 500, BUG-30); /public/page works
+           Expected: 4xx on missing category parentId + 200 on paginated catalog
+           Actual  : missingParent=404, page=200
+MS-04      | PASS       | inventory-servic  | HTTP=200/400  | 194.1ms    | GET /inventory/api/admin/stats succeeds and extreme negative adjustment is rejected with 400 (no negative stock)
+           Expected: 200 admin stats & 400 negative stock floor rejection
+           Actual  : totalVariants=21, negAdjust=400
+MS-05      | PASS       | cart-service      | HTTP=400/200  | 167.63ms   | Verify add/get/clear works and fake variantId is rejected with 400
+           Expected: 400 on fake variant; 200 add & clear leaving 0 items
+           Actual  : fake=400, add=200, clear=200
+MS-06      | PASS       | order-service     | HTTP=200      | 1338.85ms  | Admin GET /order/api/admin & Customer GET /order/api succeed cleanly
+           Expected: 200 on admin and customer order listings
+           Actual  : adminOrders=200, custOrders=200
+MS-07      | PASS       | payment-service   | HTTP=200      | 211.57ms   | Admin GET /payment/api/admin & /payment/api/admin/stats return consistent metrics
+           Expected: 200 payment admin list & stats
+           Actual  : list=200, stats=200
+MS-08      | PASS       | notification-ser  | HTTP=200      | 220.32999  | Admin notification feed & customer preferences + history endpoints return 200
+           Expected: All 3 notification endpoints return 200
+           Actual  : admin=200, prefs=200, my=200
+MS-09      | PASS       | maithil-eventbus  | HTTP=200      | 339.34000  | Admin EventBus stats, subscriptions & delivery pipeline report healthy operations
+           Expected: EventBus admin stats, subscriptions & deliveries return 200
+           Actual  : subscriptions=26, deliveriesHttp=200
+MS-10      | PASS       | batch-service     | HTTP=200      | 86.97ms    | Discover configured batch beans across all 9 business services via /batch/api/admin/v1/microservices
+           Expected: >=9 microservices each exposing >=1 MaithilBatchJob bean
+           Actual  : auth-service:3, user-service:2, product-service:4, cart-service:3, order-service:5, payment-service:5, inventory-service:4, notification-service:3, maithil-eventbus:3
+MS-11      | PASS       | batch-service     | HTTP=200      | 325.78ms   | Verify >=25 seeded catalog jobs & summary endpoint on /batch/api/admin/v1/jobs
+           Expected: >=25 seeded batch jobs returned cleanly
+           Actual  : catalogCount=35
+MS-12      | PASS       | batch-service     | HTTP=200      | 117.66ms   | Reject DROP/TRUNCATE/ALTER SQL in /query/verify and verify cross-schema EXPLAIN does not poison HikariCP pool connections
+           Expected: DROP blocked (valid=false); cross-schema SELECT EXPLAIN verified cleanly without pool pollution (valid=true)
+           Actual  : ddlValid=false, crossSchemaValid=true
+MS-13      | PASS       | order-service Ba  | HTTP=200      | 595.06ms   | Execute order-service batch jobs with aligned params (timeoutMinutes/staleHours/dryRun) preserving paid orders
+           Expected: All order-service batch jobs COMPLETE safely with aligned parameters
+           Actual  : ORD_AUTO_COMPLETE_DELIVERED:COMPLETED, ORD_CANCEL_STUCK_PROCESSING:COMPLETED, ORD_CANCEL_UNPAID_PENDING:COMPLETED, ORD_DAILY_RECON_SUMMARY:COMPLETED, ORD_DIAGNOSTIC_PING:COMPLETED
+MS-14      | PASS       | inventory-servic  | HTTP=200      | 526.42ms   | Execute inventory-service batch jobs verifying processing orders & unsettled reserves are protected
+           Expected: All inventory-service batch jobs COMPLETE safely (min 7d archive clamp, protected active reserves)
+           Actual  : INV_ARCHIVE_OLD_MOVEMENTS:COMPLETED, INV_AUDIT_RECONCILIATION:COMPLETED, INV_LOW_STOCK_ALERT:COMPLETED, INV_RELEASE_EXPIRED_RESERVATIONS:COMPLETED
+MS-15      | PASS       | product-service   | HTTP=200      | 478.93ms   | Execute product-service batch jobs verifying products with reserved stock remain active
+           Expected: All product-service batch jobs COMPLETE safely without falsely deactivating reserved SKUs
+           Actual  : PRD_CACHE_WARMUP_EVICT:COMPLETED, PRD_DEACTIVATE_ZERO_STOCK:COMPLETED, PRD_DIAGNOSTIC_PING:COMPLETED, PRD_MERCHANT_HEALTH_AUDIT:COMPLETED
+MS-16      | PASS       | cart-service Bat  | HTTP=200      | 359.28ms   | Execute cart-service batch jobs verifying inactiveHours, expireDays/purgeDays & safe product-sync behavior
+           Expected: All cart-service batch jobs COMPLETE safely
+           Actual  : CART_EXPIRE_PURGE_OLD:COMPLETED, CART_MARK_ABANDONED:COMPLETED, CART_SYNC_INACTIVE_PRODUCTS:COMPLETED
+MS-17      | PASS       | payment-service   | HTTP=200      | 377.85ms   | Execute payment-service batch jobs cleanly with safety bounds
+           Expected: All payment-service batch jobs COMPLETE cleanly
+           Actual  : PAY_DIAGNOSTIC_PING:COMPLETED, PAY_EXPIRE_STALE_ATTEMPTS:COMPLETED, PAY_PURGE_WEBHOOK_LOGS:COMPLETED, PAY_RECONCILE_PENDING:COMPLETED, PAY_RETRY_FAILED_REFUNDS:COMPLETED
+MS-18      | PASS       | Auth/User/Notif/  | HTTP=200      | 1066.57ms  | Execute all auth, user, notification, eventbus & batch diagnostic jobs cleanly (verify 100% bean health)
+           Expected: Every platform batch job completes COMPLETED with 0 unhandled exceptions
+           Actual  : 11 jobs COMPLETED (AUTH_PURGE_EXPIRED_TOKENS:COMPLETED, AUTH_SECURITY_ANOMALY_AUDIT:COMPLETED, AUTH_UNLOCK_TEMP_LOCKED:COMPLETED, USR_INACTIVE_ENGAGEMENT_DIGEST:COMPLETED, USR_NORMALIZE_PROFILES:COMPLETED, NTF_PURGE_OLD_LOGS:COMPLETED...)
+NOTIF-01   | PASS       | notification-ser  | HTTP=200      | 173.6ms    | GET /notification/api/preferences returns channel & topic settings
            Expected: 200 OK with preference flags
            Actual  : emailEnabled=true, smsEnabled=true
-NOTIF-02   | PASS       | notification-ser  | HTTP=200      | 100.08ms   | PUT /notification/api/preferences persists channel opt-outs
+NOTIF-02   | PASS       | notification-ser  | HTTP=200      | 44.7ms     | PUT /notification/api/preferences persists channel opt-outs
            Expected: 200 OK persisting updated channel flags
            Actual  : emailEnabled=false, promotions=false
-NOTIF-03   | PASS       | notification-ser  | HTTP=200      | 105.86ms   | GET /notification/api/my returns paginated user notifications
+NOTIF-03   | PASS       | notification-ser  | HTTP=200      | 74.18ms    | GET /notification/api/my returns paginated user notifications
            Expected: 200 OK
            Actual  : HTTP 200
-NOTIF-04   | PASS       | notification-ser  | HTTP=200      | 218.51ms   | Subscribe newsletter then test unsubscribe with valid & invalid token
+NOTIF-04   | PASS       | notification-ser  | HTTP=200      | 126.85ms   | Subscribe newsletter then test unsubscribe with valid & invalid token
            Expected: Subscribe 200, invalid token 4xx, valid unsubscribe 200
            Actual  : sub=200, invalidToken=404, validUnsub=200
-ORD-01     | PASS       | order-service     | HTTP=400      | 196.81ms   | POST /order/api without Idempotency-Key header must fail cleanly
+ORD-01     | PASS       | order-service     | HTTP=400      | 161.78ms   | POST /order/api without Idempotency-Key header must fail cleanly
            Expected: 400 Bad Request requiring Idempotency-Key
            Actual  : HTTP 400: Idempotency-Key header is required
-ORD-02     | PASS       | order-service     | HTTP=400      | 205.62ms   | POST /order/api with empty cart must fail with 4xx
+ORD-02     | PASS       | order-service     | HTTP=400      | 212.65ms   | POST /order/api with empty cart must fail with 4xx
            Expected: 4xx rejecting empty cart checkout
            Actual  : HTTP 400: Cart is empty, Please add something first.
-ORD-03     | PASS       | order-service     | HTTP=400      | 32.49ms    | POST /order/api rejects invalid 4-digit pincode & short mobile number
+ORD-03     | PASS       | order-service     | HTTP=400      | 34.13ms    | POST /order/api rejects invalid 4-digit pincode & short mobile number
            Expected: 400 Bad Request on @Pattern validation
            Actual  : HTTP 400
-ORD-04     | PASS       | order-service     | HTTP=200      | 397.47ms   | POST /order/api creates order in ORDER_PAYMENT_PENDING / PAYMENT_PENDING
+ORD-04     | PASS       | order-service     | HTTP=200      | 401.09ms   | POST /order/api creates order in ORDER_PAYMENT_PENDING / PAYMENT_PENDING
            Expected: 200 OK with ORDER_PAYMENT_PENDING status
-           Actual  : orderId=58e9bc81-eef2-45fa-abe1-4b871aa6c8ee, status=ORDER_PAYMENT_PENDING, toPay=315
-ORD-05     | PASS       | order-service     | HTTP=200      | 106.87ms   | Second POST /order/api with DIFFERENT Idempotency-Key reuses same pending orderId
-           Expected: Same orderId=58e9bc81-eef2-45fa-abe1-4b871aa6c8ee reused & address updated
-           Actual  : orderId=58e9bc81-eef2-45fa-abe1-4b871aa6c8ee, pendingEndpointMatched=true
-ORD-06     | PASS       | order-service     | HTTP=200      | 279.34ms   | Changing cart item quantity cancels prior pending order and creates updated order
+           Actual  : orderId=e5f91440-3a1f-4bf8-8caa-8ea5885bb8e1, status=ORDER_PAYMENT_PENDING, toPay=315
+ORD-05     | PASS       | order-service     | HTTP=200      | 141.65ms   | Second POST /order/api with DIFFERENT Idempotency-Key reuses same pending orderId
+           Expected: Same orderId=e5f91440-3a1f-4bf8-8caa-8ea5885bb8e1 reused & address updated
+           Actual  : orderId=e5f91440-3a1f-4bf8-8caa-8ea5885bb8e1, pendingEndpointMatched=true
+ORD-06     | PASS       | order-service     | HTTP=200      | 234.54ms   | Changing cart item quantity cancels prior pending order and creates updated order
            Expected: Old pending order auto-cancelled; new order created matching updated cart
-           Actual  : oldStatus=ORDER_CANCELLED, newOrderId=863ead4f-2479-445d-bb30-aa881fb6d604
-ORD-07     | PASS       | order-service     | HTTP=400/400  | 76.11ms    | User B cannot read, update address, or cancel User A's order
+           Actual  : oldStatus=ORDER_CANCELLED, newOrderId=9ef0146c-d3ac-48e8-82a9-cad6161faff0
+ORD-07     | PASS       | order-service     | HTTP=400/400  | 57.769999  | User B cannot read, update address, or cancel User A's order
            Expected: 400/404 rejecting cross-user order access
            Actual  : getB=400, cancelB=400
-ORD-08     | PASS       | order-service     | HTTP=200      | 201.67000  | PUT /{orderId}/address updates shipping destination and DELETE /{orderId} cancels cleanly
+ORD-08     | PASS       | order-service     | HTTP=200      | 129.31ms   | PUT /{orderId}/address updates shipping destination and DELETE /{orderId} cancels cleanly
            Expected: Address updated (200) + Order cancelled (ORDER_CANCELLED)
            Actual  : status=ORDER_CANCELLED
-PAY-01     | PASS       | payment-service   | HTTP=401      | 40.74ms    | POST /payment/api/webhook without signature headers must reject request
+PAY-01     | PASS       | payment-service   | HTTP=401      | 73.15ms    | POST /payment/api/webhook without signature headers must reject request
            Expected: 400/401/403 rejection (note: uncaught SecurityException returns 500 cleanly or 4xx)
            Actual  : HTTP 401
-PAY-02     | PASS       | payment-service   | HTTP=400      | 28.14ms    | POST /payment/api/webhook with fake X-Razorpay-Signature is rejected
+PAY-02     | PASS       | payment-service   | HTTP=400      | 45.12ms    | POST /payment/api/webhook with fake X-Razorpay-Signature is rejected
            Expected: 400 Invalid webhook signature
            Actual  : HTTP 400: Invalid webhook signature
-PAY-03     | PASS       | payment-service   | HTTP=400      | 34.75ms    | POST /payment/api/webhook with fake X-Signature fails HMAC check
+PAY-03     | PASS       | payment-service   | HTTP=400      | 62.32ms    | POST /payment/api/webhook with fake X-Signature fails HMAC check
            Expected: 400 HMAC / timestamp validation failure
            Actual  : HTTP 400
-PAY-04     | PASS       | payment-service   | HTTP=400      | 341.31ms   | POST /payment/api/verify rejects bogus Razorpay signature or missing payment
+PAY-04     | PASS       | payment-service   | HTTP=400      | 408.83ms   | POST /payment/api/verify rejects bogus Razorpay signature or missing payment
            Expected: 400/404 rejecting non-existent/invalid payment verification
            Actual  : HTTP 400
-PAY-05     | PASS       | payment-service   | HTTP=200      | 359.6ms    | POST /payment/api/cod confirms order (ORDER_CONFIRMED / COD_PENDING) and clears cart
+PAY-05     | PASS       | payment-service   | HTTP=200      | 285.64ms   | POST /payment/api/cod confirms order (ORDER_CONFIRMED / COD_PENDING) and clears cart
            Expected: COD_CONFIRMED, Order=ORDER_CONFIRMED/COD_PENDING, cross-user read blocked
            Actual  : COD=COD_CONFIRMED, Order=ORDER_CONFIRMED/COD_PENDING, userB=400
-PAY-06     | PASS       | payment-service   | HTTP=404      | 35.21ms    | Check /api/webhooks/upi direct/gateway exposure status
+PAY-06     | PASS       | payment-service   | HTTP=404      | 34.65ms    | Check /api/webhooks/upi direct/gateway exposure status
            Expected: Not exposed via gateway (404/401/403)
            Actual  : HTTP 404
            Notes   : Note: UpiWebhookController (/api/webhooks/upi) exists as dead TODO code inside payment-service jar though blocked at gateway.
-CONC-01    | PASS       | cart-service      | HTTP=200      | 353.31ms   | Fire 5 parallel POST /cart/api (qty=1 each) and check total quantity accuracy
+CONC-01    | PASS       | cart-service      | HTTP=200      | 278.05ms   | Fire 5 parallel POST /cart/api (qty=1 each) and check total quantity accuracy
            Expected: finalQty=6 with zero lost updates
-           Actual  : finalQty=6, maxLatency=353.31ms
-CONC-02    | PASS       | maithil-common    | HTTP=409,409  | 147.81ms   | Send 4 parallel POST /order/api with IDENTICAL Idempotency-Key; must produce exactly 1 orderId
+           Actual  : finalQty=6, maxLatency=278.05ms
+CONC-02    | PASS       | maithil-common    | HTTP=409,409  | 146.78ms   | Send 4 parallel POST /order/api with IDENTICAL Idempotency-Key; must produce exactly 1 orderId
            Expected: 1 unique orderId created (200 replay or 409 conflict on concurrent lock)
            Actual  : uniqueOrders=1, statuses=[409,409,409,200]
-CONC-03    | PASS       | order-service     | HTTP=200,200  | 340.17ms   | Send 4 parallel POST /order/api with DIFFERENT keys concurrently; check duplicate prevention
+CONC-03    | PASS       | order-service     | HTTP=200,200  | 254.99ms   | Send 4 parallel POST /order/api with DIFFERENT keys concurrently; check duplicate prevention
            Expected: Exactly 1 unique orderId reused across all concurrent calls
            Actual  : uniqueOrders=1
-CONC-04    | PASS       | user-service      | HTTP=200,200  | 104.66ms   | Rapid sequential/parallel toggle stabilizes cleanly without 500
+CONC-04    | PASS       | user-service      | HTTP=200,200  | 95.82ms    | Rapid sequential/parallel toggle stabilizes cleanly without 500
            Expected: No 500 errors on concurrent toggle
            Actual  : statuses=[200,200]
-SEC-01     | PASS       | api-gateway       | HTTP=401      | 222.25ms   | Unauthenticated requests to all 12 admin routes return 401
+SEC-01     | PASS       | api-gateway       | HTTP=401      | 112.31ms   | Unauthenticated requests to all 12 admin routes return 401
            Expected: All 12 admin routes return 401 Unauthorized when anonymous
            Actual  : All 12 blocked (401/403)
-SEC-02     | PASS       | RBAC Matrix       | HTTP=403      | 671.48ms   | Authenticated USER role calling all 12 /admin/** routes must receive 403 Forbidden
+SEC-02     | PASS       | RBAC Matrix       | HTTP=403      | 449.65ms   | Authenticated USER role calling all 12 /admin/** routes must receive 403 Forbidden
            Expected: All 12 admin routes return 403 Forbidden for USER
            Actual  : auth:403, auth:403, product:403, order:403, payment:403, payment:403, inventory:403, inventory:403, notification:403, eventbus:403, batch:403, batch:403
-SEC-03     | PASS       | api-gateway       | HTTP=401/403  | 25.61ms    | Forged X-Roles=ADMIN, X-Gateway-Auth=verified, X-User-Id headers stripped by gateway
+SEC-03     | PASS       | api-gateway       | HTTP=401/403  | 41.41ms    | Forged X-Roles=ADMIN, X-Gateway-Auth=verified, X-User-Id headers stripped by gateway
            Expected: Gateway strips forged internal headers (anon=401, user=403)
            Actual  : anonSpoof=401, authSpoof=403
-SEC-04     | PASS       | Internal Endpoin  | HTTP=403      | 69.47ms    | Internal service-to-service endpoints (/internal/**) blocked from public gateway
+SEC-04     | PASS       | Internal Endpoin  | HTTP=403      | 127.52ms   | Internal service-to-service endpoints (/internal/**) blocked from public gateway
            Expected: All internal routes blocked (403) via gateway
            Actual  : Blocked cleanly (0 leaks across 5 probes)
-SEC-05     | PASS       | Observability     | HTTP=200      | 135.1ms    | Probe /actuator/health directly on all 11 microservice ports
+SEC-05     | PASS       | Observability     | HTTP=200      | 187.5ms    | Probe /actuator/health directly on all 11 microservice ports
            Expected: 11/11 microservices report UP
            Actual  : 11/11 UP (api-gateway, maithil-eventbus, auth-service, user-service, product-service, inventory-service, cart-service, order-service, payment-service, notification-service, batch-service)
-RES-01     | PASS       | api-gateway       | HTTP=400      | 18.9ms     | Sending broken JSON must return 400 Bad Request, never 500
+RES-01     | PASS       | api-gateway       | HTTP=400      | 13.02ms    | Sending broken JSON must return 400 Bad Request, never 500
            Expected: 400 Bad Request
            Actual  : HTTP 400
-RES-02     | PASS       | auth-service      | HTTP=400/400  | 51.92ms    | SQL injection in login & XSS payload in profile should not cause 500 or bypass auth
+RES-02     | PASS       | auth-service      | HTTP=400/400  | 39.730000  | SQL injection in login & XSS payload in profile should not cause 500 or bypass auth
            Expected: SQLi rejected (401/400); raw HTML tags stripped or rejected on profile inputs
            Actual  : SQLi=400, XSS_stored=400
-RES-03     | PASS       | user-service      | HTTP=400      | 33.74ms    | Oversized 50KB profile string tests DB column limits & graceful error handling
+RES-03     | PASS       | user-service      | HTTP=400      | 23.82ms    | Oversized 50KB profile string tests DB column limits & graceful error handling
            Expected: Clean 400 or 200 without 500
            Actual  : HTTP 400
-RES-04     | PASS       | auth-service      | HTTP=401      | 7.42ms     | GET /auth/test-failure debug endpoint must not throw unhandled 500 in prod
+RES-04     | PASS       | auth-service      | HTTP=401      | 5.64ms     | GET /auth/test-failure debug endpoint must not throw unhandled 500 in prod
            Expected: 404/401/403
            Actual  : HTTP 401
-RES-05     | PASS       | api-gateway       | HTTP=429      | 316ms      | Send 60 rapid POST /auth/login attempts; verify whether gateway throttles (429)
+RES-05     | PASS       | api-gateway       | HTTP=429      | 233ms      | Send 60 rapid POST /auth/login attempts; verify whether gateway throttles (429)
            Expected: 429 Too Many Requests on burst
-           Actual  : Throttled 50/60 requests
-RES-06     | PASS       | api-gateway       | HTTP=200      | 34.99ms    | Verify public catalog & categories stay within 1500ms SLA
+           Actual  : Throttled 51/60 requests
+RES-06     | PASS       | api-gateway       | HTTP=200      | 25.97ms    | Verify public catalog & categories stay within 1500ms SLA
            Expected: Cat <1500ms, Catalog <3000ms
-           Actual  : Cat=34.99ms, Catalog=29.34ms
+           Actual  : Cat=25.97ms, Catalog=18.69ms
 
 6. PRIORITIZED IMPROVEMENT ROADMAP
 --------------------------------------------------------------------------------------------------------------
@@ -601,4 +726,7 @@ Folder Architecture under qa-suite/:
 - Regenerate Reports Only
   Command : node .\qa-suite\04-reports\generate-reports.mjs
   Scope   : Rebuilds .xlsx workbook, .txt detailed report, and raw-results.json from saved JSON outputs.
+- All Microservices & Batch Suite
+  Command : node .\qa-suite\01-functionality\test-microservices-and-batch.mjs
+  Scope   : Retests MS-01..MS-18 across all 11 microservices & batch jobs (discovery, DDL guard, dry-run catalog executions).
 ==============================================================================================================

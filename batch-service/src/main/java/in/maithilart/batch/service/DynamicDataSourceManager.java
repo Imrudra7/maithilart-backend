@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import javax.sql.DataSource;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.Map;
@@ -57,10 +58,11 @@ public class DynamicDataSourceManager {
             if (registry == null) {
                 throw new IllegalStateException("Job " + job.getJobCode() + " specifies EXTERNAL_DB but no targetDataSource is linked!");
             }
+            String effectiveSchema = job.getTargetSchema() != null ? job.getTargetSchema() : registry.getDefaultSchema();
             log.info("Obtaining connection for EXTERNAL_DB [dsCode: {}] with schema [{}]",
-                    registry.getDsCode(), job.getTargetSchema() != null ? job.getTargetSchema() : registry.getDefaultSchema());
+                    registry.getDsCode(), effectiveSchema);
             connection = getOrCreateExternalDataSource(registry).getConnection();
-            applySchemaIfPresent(connection, job.getTargetSchema() != null ? job.getTargetSchema() : registry.getDefaultSchema());
+            return switchSchemaSafelyOnClose(connection, effectiveSchema);
         } else if (mode == DataSourceMode.SAME_DB_DIFFERENT_SCHEMA) {
             String targetSchema = job.getTargetSchema();
             if (targetSchema == null || targetSchema.trim().isEmpty()) {
@@ -68,18 +70,81 @@ public class DynamicDataSourceManager {
             }
             log.info("Obtaining connection from PRIMARY_DB and switching schema to [{}]", targetSchema);
             connection = primaryDataSource.getConnection();
-            applySchemaIfPresent(connection, targetSchema);
+            return switchSchemaSafelyOnClose(connection, targetSchema);
         } else if (mode == DataSourceMode.PRIMARY_DB) {
             log.info("Obtaining connection from PRIMARY_DB using default schema.");
             connection = primaryDataSource.getConnection();
             if (job.getTargetSchema() != null && !job.getTargetSchema().trim().isEmpty()) {
-                applySchemaIfPresent(connection, job.getTargetSchema());
+                return switchSchemaSafelyOnClose(connection, job.getTargetSchema());
             }
+            return wrapResettableConnection(connection, false, null);
         } else {
             throw new UnsupportedOperationException("Unsupported DataSourceMode: " + mode);
         }
+    }
 
-        return connection;
+    private Connection switchSchemaSafelyOnClose(Connection connection, String targetSchema) {
+        String originalSchema = null;
+        try {
+            originalSchema = connection.getSchema();
+        } catch (Exception ignored) {
+        }
+        applySchemaIfPresent(connection, targetSchema);
+        return wrapResettableConnection(connection, true, originalSchema);
+    }
+
+    private Connection wrapResettableConnection(Connection delegate, boolean schemaSwitched, String originalSchema) {
+        return (Connection) Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    if ("close".equals(method.getName()) && (args == null || args.length == 0)) {
+                        try {
+                            if (!delegate.isClosed()) {
+                                if (!delegate.getAutoCommit()) {
+                                    try {
+                                        delegate.rollback();
+                                    } catch (Exception ignored) {
+                                    }
+                                    delegate.setAutoCommit(true);
+                                }
+                                if (schemaSwitched) {
+                                    resetSchemaBeforePoolReturn(delegate, originalSchema);
+                                }
+                            }
+                        } catch (Exception resetEx) {
+                            log.warn("Failed resetting pooled JDBC connection state cleanly before close: {}",
+                                    resetEx.getMessage());
+                        } finally {
+                            delegate.close();
+                        }
+                        return null;
+                    }
+                    try {
+                        return method.invoke(delegate, args);
+                    } catch (java.lang.reflect.InvocationTargetException ex) {
+                        throw ex.getTargetException();
+                    }
+                }
+        );
+    }
+
+    private void resetSchemaBeforePoolReturn(Connection connection, String originalSchema) {
+        try (Statement stmt = connection.createStatement()) {
+            String dbProductName = connection.getMetaData().getDatabaseProductName().toLowerCase();
+            if (dbProductName.contains("postgresql")) {
+                if (originalSchema != null && !originalSchema.isBlank()) {
+                    String safeOrig = originalSchema.trim().replaceAll("[^a-zA-Z0-9_]", "");
+                    stmt.execute("SET search_path TO " + safeOrig + ", public");
+                } else {
+                    stmt.execute("RESET search_path");
+                }
+            } else if (originalSchema != null && !originalSchema.isBlank()) {
+                applySchemaIfPresent(connection, originalSchema);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not restore original schema before returning connection to pool: {}", ex.getMessage());
+        }
     }
 
     /**

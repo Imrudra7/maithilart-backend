@@ -59,6 +59,12 @@ public class RefreshController {
         RefreshToken token = refreshTokenService.validate(oldRefreshToken);
         User user = userService.findById(token.getUserId());
 
+        if (!user.isEnabled() || user.isAccountLocked()) {
+            refreshTokenService.revoke(token);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("status", "error", "message", "Account is disabled or locked"));
+        }
+
         Set<String> roleNames = user.getRoles().stream()
                 .map(Enum::name)
                 .collect(Collectors.toSet());

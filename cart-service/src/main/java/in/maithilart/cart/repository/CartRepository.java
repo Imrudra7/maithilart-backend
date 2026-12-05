@@ -1,5 +1,6 @@
 package in.maithilart.cart.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,6 +13,8 @@ import in.maithilart.cart.entity.Cart;
 public interface CartRepository extends JpaRepository<Cart, UUID> {
 
 	Optional<Cart> findByUserIdAndStatus(UUID userId, String status);
+
+	Optional<Cart> findFirstByUserIdAndStatusInOrderByUpdatedAtDesc(UUID userId, List<String> statuses);
 
 	boolean existsByUserIdAndStatus(UUID userId, String status);
 }

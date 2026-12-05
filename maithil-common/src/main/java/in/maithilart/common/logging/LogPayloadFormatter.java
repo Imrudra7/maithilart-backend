@@ -148,6 +148,13 @@ public class LogPayloadFormatter {
                 || obj instanceof MultipartFile
                 || obj instanceof Principal
                 || obj instanceof Throwable
+                || obj instanceof java.sql.Wrapper
+                || obj instanceof java.sql.Connection
+                || obj instanceof javax.sql.DataSource
+                || obj instanceof java.sql.Statement
+                || obj instanceof java.sql.ResultSet
+                || clsName.startsWith("com.zaxxer.hikari.")
+                || clsName.startsWith("org.postgresql.")
                 || clsName.startsWith("jakarta.servlet.")
                 || clsName.startsWith("org.springframework.validation.")
                 || clsName.startsWith("org.springframework.web.multipart.")

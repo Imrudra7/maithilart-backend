@@ -62,4 +62,6 @@ public interface VariantStockRepository extends JpaRepository<VariantStock, UUID
 	long countByAvailableQuantityLessThanEqual(int quantity);
 
 	long countByAvailableQuantity(int quantity);
+
+	long countByReservedQuantityGreaterThan(int quantity);
 }

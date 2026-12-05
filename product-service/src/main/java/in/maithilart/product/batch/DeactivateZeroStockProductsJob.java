@@ -75,8 +75,9 @@ public class DeactivateZeroStockProductsJob implements MaithilBatchJob {
                 if (resp != null && resp.getData() != null) {
                     for (InventoryResponse inv : resp.getData()) {
                         if (inv.getVariantId() != null) {
-                            availableByVariant.put(inv.getVariantId(),
-                                    inv.getAvailableQuantity() != null ? inv.getAvailableQuantity() : 0);
+                            int avail = inv.getAvailableQuantity() != null ? inv.getAvailableQuantity() : 0;
+                            int reserved = inv.getReservedQuantity() != null ? inv.getReservedQuantity() : 0;
+                            availableByVariant.put(inv.getVariantId(), Math.max(0, avail) + Math.max(0, reserved));
                         }
                     }
                 }

@@ -25,7 +25,7 @@ public class PurgeOldWebhookLogsJob implements MaithilBatchJob {
     @Override
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
-        int retentionDays = BatchParamHelper.getInt(parameters, "retentionDays", 90);
+        int retentionDays = Math.max(7, BatchParamHelper.getInt(parameters, "retentionDays", 90));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
 

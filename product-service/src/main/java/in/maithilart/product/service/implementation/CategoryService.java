@@ -51,7 +51,7 @@ public class CategoryService implements ICategoryService {
             category.setLevel(0);
         } else {
             Category parent = categoryRepository.findById(request.getParentId())
-                .orElseThrow(() -> new RuntimeException("Parent category nahi mili!"));
+                .orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND, "Parent category not found"));
             
             category.setParentId(parent.getId());
             category.setLevel(parent.getLevel() + 1);

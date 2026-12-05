@@ -78,11 +78,11 @@ public class CartService implements ICartService {
 		return response;
 	}
 
+	@Transactional
 	@Override
 	public CartResponse getCart(String userId) {
 
-		Optional<Cart> cartOpt = cartRepository.findByUserIdAndStatus(UUID.fromString(userId),
-				MaithilConstants.CART_STATUS_ACTIVE);
+		Optional<Cart> cartOpt = findActiveOrAbandonedCart(UUID.fromString(userId), true);
 		if (cartOpt.isEmpty()) {
 			return emptyCartResponse(null, MaithilConstants.CART_STATUS_ACTIVE);
 		}
@@ -222,6 +222,7 @@ public class CartService implements ICartService {
 			throw new MaithilException(MaithilConstants.INVALID_DATA, "cartItemId is required");
 		}
 		UUID uid = UUID.fromString(userId);
+		findActiveOrAbandonedCart(uid, true);
 		return cartItemRepository.findOwnedCartItem(cartItemId, uid, MaithilConstants.CART_STATUS_ACTIVE)
 				.orElseThrow(() -> {
 					if (cartItemRepository.existsById(cartItemId)) {
@@ -231,6 +232,18 @@ public class CartService implements ICartService {
 					return new MaithilException(MaithilConstants.CART_ITEM_NOT_FOUND,
 							MaithilConstants.CART_ITEM_FETCH_FAIL_MESSAGE);
 				});
+	}
+
+	private Optional<Cart> findActiveOrAbandonedCart(UUID uid, boolean reactivateIfAbandoned) {
+		Optional<Cart> cartOpt = cartRepository.findFirstByUserIdAndStatusInOrderByUpdatedAtDesc(
+				uid, List.of(MaithilConstants.CART_STATUS_ACTIVE, MaithilConstants.CART_STATUS_ABANDONED));
+		if (cartOpt.isPresent() && reactivateIfAbandoned
+				&& MaithilConstants.CART_STATUS_ABANDONED.equalsIgnoreCase(cartOpt.get().getStatus())) {
+			Cart abandoned = cartOpt.get();
+			abandoned.setStatus(MaithilConstants.CART_STATUS_ACTIVE);
+			return Optional.of(cartRepository.save(abandoned));
+		}
+		return cartOpt;
 	}
 
 	@Transactional
@@ -330,8 +343,7 @@ public class CartService implements ICartService {
 
 		acquireUserCartLock(userId);
 
-		Optional<Cart> cartOpt = cartRepository.findByUserIdAndStatus(UUID.fromString(userId),
-				MaithilConstants.CART_STATUS_ACTIVE);
+		Optional<Cart> cartOpt = findActiveOrAbandonedCart(UUID.fromString(userId), true);
 		if (cartOpt.isEmpty()) {
 			return emptyCartResponse(null, MaithilConstants.CART_STATUS_ACTIVE);
 		}
@@ -371,7 +383,7 @@ public class CartService implements ICartService {
 
 		acquireUserCartLock(userId);
 
-		Cart cart = cartRepository.findByUserIdAndStatus(UUID.fromString(userId), MaithilConstants.CART_STATUS_ACTIVE)
+		Cart cart = findActiveOrAbandonedCart(UUID.fromString(userId), true)
 				.orElseGet(() -> createCart(userId));
 
 		Optional<CartItem> existingItem = cartItemRepository.findByCartIdAndProductIdAndVariantIdOrderByCreatedAtAsc(

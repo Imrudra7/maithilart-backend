@@ -42,6 +42,23 @@ public class QueryCreatorEngine {
     // Supports ?1, ?2 (prefix), 1?, 2? (suffix), or unnumbered ? (sequential)
     private static final Pattern POSITIONAL_PARAM_PATTERN = 
             Pattern.compile("(?:\\?([1-9][0-9]*)|\\b([1-9][0-9]*)\\?|(\\?))");
+    private static final Pattern FORBIDDEN_SQL_PATTERN =
+            Pattern.compile("\\b(DROP|TRUNCATE|ALTER|GRANT|REVOKE|CREATE)\\b", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Rejects destructive DDL and privilege statements in batch QUERY_JOB SQL while ignoring string literals.
+     */
+    public static void validateSqlSafety(String sql) {
+        if (sql == null || sql.isBlank()) {
+            throw new IllegalArgumentException("SQL query cannot be blank");
+        }
+        String withoutLiterals = sql.replaceAll("'([^']|'')*'", " ");
+        Matcher forbidden = FORBIDDEN_SQL_PATTERN.matcher(withoutLiterals);
+        if (forbidden.find()) {
+            throw new IllegalArgumentException(
+                    "Forbidden DDL or privilege statement keyword detected: " + forbidden.group(1).toUpperCase());
+        }
+    }
 
     private final DynamicDataSourceManager dataSourceManager;
     private final DataSourceRegistryRepository dsRegistryRepo;
@@ -150,6 +167,18 @@ public class QueryCreatorEngine {
 
         String rawSql = request.getRawQuerySql();
         String processedSql = compileQuery(rawSql, request.getPositionalParameters(), request.getIndexedParameters());
+        try {
+            validateSqlSafety(processedSql);
+        } catch (IllegalArgumentException ex) {
+            return QueryVerificationResponse.builder()
+                    .valid(false)
+                    .rawQuerySql(rawSql)
+                    .processedQuerySql(processedSql)
+                    .targetSchema(request.getTargetSchema())
+                    .message("Query verification blocked: " + ex.getMessage())
+                    .verificationDurationMs(System.currentTimeMillis() - start)
+                    .build();
+        }
 
         // Prepare temporary JobDefinition model for DataSourceManager connection resolution
         DataSourceRegistry ds = null;

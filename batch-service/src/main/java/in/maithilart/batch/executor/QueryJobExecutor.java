@@ -76,6 +76,7 @@ public class QueryJobExecutor implements JobExecutor {
 
         // Interpolate any runtime parameters (e.g. {{today}}, {{yesterday}}, custom runtime variables)
         String resolvedSql = ParameterInterpolator.interpolate(queryToRun, parameters);
+        in.maithilart.batch.engine.QueryCreatorEngine.validateSqlSafety(resolvedSql);
         log.info("Executing final resolved SQL query:\n{}", resolvedSql);
 
         long startTime = System.currentTimeMillis();

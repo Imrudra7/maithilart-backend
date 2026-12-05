@@ -10,8 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component("archiveOldStockMovementsJob")
 public class ArchiveOldStockMovementsJob implements MaithilBatchJob {
@@ -25,12 +27,26 @@ public class ArchiveOldStockMovementsJob implements MaithilBatchJob {
     @Override
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
-        int retentionDays = BatchParamHelper.getInt(parameters, "retentionDays", 180);
+        int retentionDays = Math.max(7, BatchParamHelper.getInt(parameters, "retentionDays", 180));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
 
-        List<StockMovement> oldMovements = movementRepository.findAll().stream()
+        List<StockMovement> allMovements = movementRepository.findAll();
+        Set<String> settledKeys = new HashSet<>();
+        for (StockMovement m : allMovements) {
+            if (m.getOrderId() != null && m.getVariantId() != null
+                    && ("PAYMENT_CONFIRMED_DEDUCTION".equals(m.getMovementType())
+                            || "ORDER_RELEASED".equals(m.getMovementType()))) {
+                settledKeys.add(m.getOrderId() + ":" + m.getVariantId());
+            }
+        }
+
+        List<StockMovement> oldMovements = allMovements.stream()
                 .filter(m -> m.getCreatedAt() != null && m.getCreatedAt().isBefore(cutoff))
+                .filter(m -> !("ORDER_RESERVED".equals(m.getMovementType())
+                        && m.getOrderId() != null
+                        && m.getVariantId() != null
+                        && !settledKeys.contains(m.getOrderId() + ":" + m.getVariantId())))
                 .toList();
 
         if (!dryRun && !oldMovements.isEmpty()) {
@@ -38,7 +54,7 @@ public class ArchiveOldStockMovementsJob implements MaithilBatchJob {
         }
 
         return BatchJobExecutionResult.ok(
-                (dryRun ? "[DRY RUN] Found " : "Purged ") + oldMovements.size() + " stock movements older than " + retentionDays + "d",
+                (dryRun ? "[DRY RUN] Found " : "Purged ") + oldMovements.size() + " settled stock movements older than " + retentionDays + "d",
                 oldMovements.size(),
                 Map.of("retentionDays", retentionDays, "dryRun", dryRun)
         );
@@ -46,6 +62,6 @@ public class ArchiveOldStockMovementsJob implements MaithilBatchJob {
 
     @Override
     public String getDescription() {
-        return "Purges historical StockMovement audit records older than retentionDays (default 180)";
+        return "Purges settled historical StockMovement records older than retentionDays (min 7, default 180) while preserving unsettled ORDER_RESERVED rows";
     }
 }

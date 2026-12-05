@@ -18,7 +18,8 @@ $funcScripts = @(
     "01-functionality\test-order-checkout-e2e.mjs",
     "01-functionality\test-payment-webhooks.mjs",
     "01-functionality\test-e2e-buying-journey.mjs",
-    "01-functionality\test-notifications-preferences.mjs"
+    "01-functionality\test-notifications-preferences.mjs",
+    "01-functionality\test-microservices-and-batch.mjs"
 )
 
 $resilScripts = @(
@@ -32,6 +33,9 @@ foreach ($s in $funcScripts) {
     $p = Join-Path $root $s
     Write-Host "`n--- $s ---" -ForegroundColor White
     node $p
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ERROR] Functionality script $s exited with code $LASTEXITCODE" -ForegroundColor Red
+    }
 }
 
 Write-Host "`n[2/3] Running Resilience, Security & Concurrency Suites..." -ForegroundColor Yellow

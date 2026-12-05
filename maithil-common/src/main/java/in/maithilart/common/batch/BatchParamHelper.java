@@ -25,6 +25,30 @@ public final class BatchParamHelper {
 		}
 	}
 
+	public static int getIntAny(Map<String, Object> params, int defaultValue, String... keys) {
+		if (params == null || keys == null) {
+			return defaultValue;
+		}
+		for (String key : keys) {
+			if (key != null && params.containsKey(key) && params.get(key) != null) {
+				return getInt(params, key, defaultValue);
+			}
+		}
+		return defaultValue;
+	}
+
+	public static boolean getBooleanAny(Map<String, Object> params, boolean defaultValue, String... keys) {
+		if (params == null || keys == null) {
+			return defaultValue;
+		}
+		for (String key : keys) {
+			if (key != null && params.containsKey(key) && params.get(key) != null) {
+				return getBoolean(params, key, defaultValue);
+			}
+		}
+		return defaultValue;
+	}
+
 	public static long getLong(Map<String, Object> params, String key, long defaultValue) {
 		if (params == null || !params.containsKey(key) || params.get(key) == null) {
 			return defaultValue;

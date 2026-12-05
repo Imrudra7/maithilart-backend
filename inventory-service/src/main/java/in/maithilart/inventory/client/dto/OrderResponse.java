@@ -11,6 +11,8 @@ public class OrderResponse {
 
     private String status;
 
+    private String paymentStatus;
+
     private OrderAddressResponse address;
 
     private List<OrderItemResponse> items;
@@ -45,6 +47,14 @@ public class OrderResponse {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getPaymentStatus() {
+        return paymentStatus;
+    }
+
+    public void setPaymentStatus(String paymentStatus) {
+        this.paymentStatus = paymentStatus;
     }
 
     public OrderAddressResponse getAddress() {

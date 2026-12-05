@@ -34,7 +34,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
 	@Transactional
 	@Modifying
-	@Query("delete from RefreshToken r where r.expiresAt < :cutoff or r.revoked = true")
+	@Query("delete from RefreshToken r where r.expiresAt < :cutoff")
 	int deleteExpiredOrRevoked(@Param("cutoff") Instant cutoff);
 
 }

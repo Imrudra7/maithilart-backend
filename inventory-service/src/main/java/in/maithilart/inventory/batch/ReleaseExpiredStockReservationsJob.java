@@ -44,7 +44,8 @@ public class ReleaseExpiredStockReservationsJob implements MaithilBatchJob {
     @Override
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
-        int timeoutMinutes = BatchParamHelper.getInt(parameters, "reservationTimeoutMinutes", 45);
+        int timeoutMinutes = Math.max(1, BatchParamHelper.getIntAny(
+                parameters, 45, "reservationTtlMinutes", "reservationTimeoutMinutes"));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(timeoutMinutes, ChronoUnit.MINUTES);
 
@@ -77,10 +78,15 @@ public class ReleaseExpiredStockReservationsJob implements MaithilBatchJob {
                 MaithilResponse<OrderResponse> orderResp = orderClient.getInternalOrder(res.getOrderId());
                 if (orderResp != null && orderResp.getData() != null) {
                     String orderStatus = orderResp.getData().getStatus();
-                    if (String.valueOf(MaithilConstants.ORDER_CONFIRMED).equals(orderStatus)
-                            || MaithilConstants.ORDER_DELIVERED.equals(orderStatus)
+                    String payStatus = orderResp.getData().getPaymentStatus();
+                    if (MaithilConstants.PAYMENT_SUCCESS.equalsIgnoreCase(payStatus)
+                            || String.valueOf(MaithilConstants.ORDER_CONFIRMED).equals(orderStatus)
+                            || String.valueOf(MaithilConstants.ORDER_PROCESSING).equals(orderStatus)
+                            || MaithilConstants.ORDER_PACKED.equals(orderStatus)
                             || MaithilConstants.ORDER_SHIPPED.equals(orderStatus)
-                            || MaithilConstants.ORDER_PACKED.equals(orderStatus)) {
+                            || MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT.equals(orderStatus)
+                            || MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY.equals(orderStatus)
+                            || MaithilConstants.ORDER_DELIVERED.equals(orderStatus)) {
                         shouldRelease = false;
                     }
                 }
@@ -124,7 +130,8 @@ public class ReleaseExpiredStockReservationsJob implements MaithilBatchJob {
         return BatchJobExecutionResult.ok(
                 (dryRun ? "[DRY RUN] Would release " : "Released ") + releasedCount + " expired stock reservations",
                 releasedCount,
-                Map.of("reservationTimeoutMinutes", timeoutMinutes, "dryRun", dryRun, "candidates", expiredReservations.size())
+                Map.of("reservationTtlMinutes", timeoutMinutes, "reservationTimeoutMinutes", timeoutMinutes,
+                        "dryRun", dryRun, "candidates", expiredReservations.size())
         );
     }
 

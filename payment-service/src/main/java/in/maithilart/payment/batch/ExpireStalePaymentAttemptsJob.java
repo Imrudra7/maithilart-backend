@@ -26,7 +26,7 @@ public class ExpireStalePaymentAttemptsJob implements MaithilBatchJob {
     @Override
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
-        int expiryMinutes = BatchParamHelper.getInt(parameters, "expiryMinutes", 45);
+        int expiryMinutes = Math.max(5, BatchParamHelper.getInt(parameters, "expiryMinutes", 45));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(expiryMinutes, ChronoUnit.MINUTES);
 
@@ -35,23 +35,31 @@ public class ExpireStalePaymentAttemptsJob implements MaithilBatchJob {
                 .filter(p -> p.getCreatedAt() != null && p.getCreatedAt().isBefore(cutoff))
                 .toList();
 
-        if (!dryRun) {
-            for (PaymentTransaction tx : stale) {
-                tx.setStatus(MaithilConstants.PAYMENT_FAILED);
-                tx.setFailureReason("Payment expired after " + expiryMinutes + " minutes without completion");
-                paymentRepository.save(tx);
+        int expiredCount = 0;
+        if (dryRun) {
+            expiredCount = stale.size();
+        } else {
+            for (PaymentTransaction candidate : stale) {
+                PaymentTransaction locked = paymentRepository.findLockedByPaymentId(candidate.getPaymentId()).orElse(null);
+                if (locked == null || !MaithilConstants.PAYMENT_PENDING.equalsIgnoreCase(locked.getStatus())) {
+                    continue;
+                }
+                locked.setStatus(MaithilConstants.PAYMENT_FAILED);
+                locked.setFailureReason("Payment expired after " + expiryMinutes + " minutes without completion");
+                paymentRepository.save(locked);
+                expiredCount++;
             }
         }
 
         return BatchJobExecutionResult.ok(
-                (dryRun ? "[DRY RUN] Found " : "Expired ") + stale.size() + " stale pending payments",
-                stale.size(),
+                (dryRun ? "[DRY RUN] Found " : "Expired ") + expiredCount + " stale pending payments",
+                expiredCount,
                 Map.of("expiryMinutes", expiryMinutes, "dryRun", dryRun)
         );
     }
 
     @Override
     public String getDescription() {
-        return "Marks stale PAYMENT_PENDING transactions older than expiryMinutes (default 45) as PAYMENT_FAILED";
+        return "Marks stale PAYMENT_PENDING transactions older than expiryMinutes (min 5, default 45) as PAYMENT_FAILED";
     }
 }

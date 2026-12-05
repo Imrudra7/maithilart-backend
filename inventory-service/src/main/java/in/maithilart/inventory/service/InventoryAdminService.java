@@ -50,9 +50,7 @@ public class InventoryAdminService {
 		response.setTotalVariants(stockRepository.count());
 		response.setLowStockVariants(stockRepository.countByAvailableQuantityLessThanEqual(safeThreshold));
 		response.setOutOfStockVariants(stockRepository.countByAvailableQuantity(0));
-		response.setReservedVariants(stockRepository.findAll().stream()
-				.filter(stock -> stock.getReservedQuantity() != null && stock.getReservedQuantity() > 0)
-				.count());
+		response.setReservedVariants(stockRepository.countByReservedQuantityGreaterThan(0));
 		return response;
 	}
 
