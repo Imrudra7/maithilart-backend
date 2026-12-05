@@ -2,13 +2,20 @@ package in.maithilart.user.dto;
 
 import java.util.List;
 
+import jakarta.validation.constraints.Size;
+
 public class UserProfileRequest {
 
+	@Size(max = 120, message = "Full name must not exceed 120 characters")
 	private String fullName;
+	@Size(max = 180, message = "Email must not exceed 180 characters")
 	private String email;
+	@Size(max = 20, message = "Phone number must not exceed 20 characters")
 	private String phoneNumber;
-	private List<String> addresses;
-	 private String bio;
+	@Size(max = 20, message = "Maximum 20 saved addresses allowed")
+	private List<@Size(max = 250, message = "Each address must not exceed 250 characters") String> addresses;
+	@Size(max = 250, message = "Bio must not exceed 250 characters")
+	private String bio;
 
 	public String getFullName() {
 		return fullName;

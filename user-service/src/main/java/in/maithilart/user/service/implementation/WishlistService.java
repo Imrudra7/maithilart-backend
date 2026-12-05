@@ -1,9 +1,12 @@
 package in.maithilart.user.service.implementation;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+
+import com.fasterxml.jackson.core.type.TypeReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import in.maithilart.common.annotation.TrackExecutionTime;
+import in.maithilart.common.cache.MaithilCacheManager;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import in.maithilart.user.dto.WishlistItemRequest;
@@ -24,14 +28,18 @@ import in.maithilart.user.service.IWishlistService;
 public class WishlistService implements IWishlistService {
 
     private static final Logger log = LoggerFactory.getLogger(WishlistService.class);
+    private static final Duration WISHLIST_CACHE_TTL = Duration.ofSeconds(20);
+    private static final String WISHLIST_KEY_PREFIX = "user:wishlist:";
 
     private final WishlistRepository wishlistRepository;
+    private final MaithilCacheManager cacheManager;
 
     @PersistenceContext
     private EntityManager entityManager;
 
-    public WishlistService(WishlistRepository wishlistRepository) {
+    public WishlistService(WishlistRepository wishlistRepository, MaithilCacheManager cacheManager) {
         this.wishlistRepository = wishlistRepository;
+        this.cacheManager = cacheManager;
     }
 
     private void acquireUserWishlistLock(UUID userId) {
@@ -50,6 +58,17 @@ public class WishlistService implements IWishlistService {
     @Override
     @TrackExecutionTime(warnIfGreaterThan = 15)
     public List<WishlistItemResponse> getWishlist(String userId) {
+        String key = WISHLIST_KEY_PREFIX + userId;
+        List<WishlistItemResponse> cached = cacheManager.get(key, new TypeReference<List<WishlistItemResponse>>() {});
+        if (cached != null) {
+            return cached;
+        }
+        List<WishlistItemResponse> fresh = loadWishlistFresh(userId);
+        cacheManager.put(key, fresh, WISHLIST_CACHE_TTL);
+        return fresh;
+    }
+
+    private List<WishlistItemResponse> loadWishlistFresh(String userId) {
         UUID uid = UUID.fromString(userId);
         return wishlistRepository.findByUserIdOrderByCreatedAtDesc(uid)
                 .stream()
@@ -84,7 +103,8 @@ public class WishlistService implements IWishlistService {
             wishlisted = true;
         }
 
-        List<WishlistItemResponse> items = getWishlist(userId);
+        List<WishlistItemResponse> items = loadWishlistFresh(userId);
+        cacheManager.put(WISHLIST_KEY_PREFIX + userId, items, WISHLIST_CACHE_TTL);
         return new WishlistToggleResponse(wishlisted, request.getProductId(), items);
     }
 
@@ -93,7 +113,9 @@ public class WishlistService implements IWishlistService {
     public List<WishlistItemResponse> removeFromWishlist(String userId, UUID productId) {
         UUID uid = UUID.fromString(userId);
         wishlistRepository.deleteByUserIdAndProductId(uid, productId);
-        return getWishlist(userId);
+        List<WishlistItemResponse> items = loadWishlistFresh(userId);
+        cacheManager.put(WISHLIST_KEY_PREFIX + userId, items, WISHLIST_CACHE_TTL);
+        return items;
     }
 
     @Override
@@ -101,6 +123,7 @@ public class WishlistService implements IWishlistService {
     public List<WishlistItemResponse> clearWishlist(String userId) {
         UUID uid = UUID.fromString(userId);
         wishlistRepository.deleteByUserId(uid);
+        cacheManager.delete(WISHLIST_KEY_PREFIX + userId);
         return List.of();
     }
 

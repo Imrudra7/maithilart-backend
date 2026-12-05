@@ -75,14 +75,22 @@ public class UserWatcher {
 	private void initializeUserProfile(String payload) {
 
 		Map<String, Object> data = messenger.unpack(payload);
+		UUID uid = UUID.fromString((String) data.get("userId"));
+		if (profileRepository.existsById(uid)) {
+			return;
+		}
 
 		UserProfile profile = new UserProfile();
-		profile.setId(UUID.fromString((String) data.get("userId")));
+		profile.setId(uid);
 		profile.setFullName((String) data.get("fullName"));
 		profile.setEmail((String) data.get("email"));
 		profile.setCreatedAt(Instant.now());
 
-		profileRepository.save(profile);
+		try {
+			profileRepository.save(profile);
+		} catch (org.springframework.dao.DataIntegrityViolationException ignored) {
+			// Already created synchronously by on-demand getProfile/updateProfile
+		}
 
 		System.out.println("User Profile Initialized with id: " + profile.getId());
 	}

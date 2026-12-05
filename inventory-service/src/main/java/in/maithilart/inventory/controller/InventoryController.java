@@ -2,6 +2,7 @@ package in.maithilart.inventory.controller;
 
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.dto.MaithilResponse;
+import in.maithilart.inventory.client.dto.OrderItemResponse;
 import in.maithilart.inventory.dto.InventoryResponse;
 import in.maithilart.inventory.service.IInventoryService;
 import org.springframework.http.ResponseEntity;
@@ -82,5 +83,27 @@ public class InventoryController {
 
 		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.CODE_BULK_STOCK_FETCHED,
 				MaithilConstants.MSG_BULK_STOCK_FETCHED, responses));
+	}
+
+	@PostMapping("/orders/{orderId}/reserve")
+	public ResponseEntity<MaithilResponse<Void>> reserveOrderStock(
+			@PathVariable UUID orderId,
+			@RequestBody(required = false) List<OrderItemResponse> items) {
+
+		inventoryService.handleOrderCreated(orderId, items);
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.CODE_STOCK_RESERVED,
+				MaithilConstants.MSG_STOCK_RESERVED, null));
+	}
+
+	@PostMapping("/orders/{orderId}/release")
+	public ResponseEntity<MaithilResponse<Void>> releaseOrderStock(
+			@PathVariable UUID orderId,
+			@RequestBody(required = false) List<OrderItemResponse> items) {
+
+		inventoryService.handleOrderCancelled(orderId, items);
+
+		return ResponseEntity.ok(MaithilResponse.success(MaithilConstants.CODE_STOCK_RELEASED,
+				MaithilConstants.MSG_STOCK_RELEASED, null));
 	}
 }

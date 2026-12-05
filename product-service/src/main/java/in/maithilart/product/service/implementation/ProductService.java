@@ -77,24 +77,10 @@ public class ProductService implements IProductService {
 	}
 
 	void updateRealQuantity(ProductResponse response) {
-		if (response == null || response.getVariants() == null || response.getVariants().isEmpty()) {
+		if (response == null) {
 			return;
 		}
-		List<UUID> variantIds = new ArrayList<>();
-
-		response.getVariants().forEach(var -> {
-			if (var.getId() != null) {
-				variantIds.add(var.getId());
-			}
-		});
-		if (variantIds.isEmpty()) {
-			return;
-		}
-
-		List<InventoryResponse> stocks = inventoryClient.getBulkStocks(variantIds).getData();
-		if (stocks != null) {
-			updatedProductStockResponse(response, stocks);
-		}
+		populateRealQuantitiesBulk(Collections.singletonList(response));
 	}
 
 	private void populateRealQuantitiesBulk(List<ProductResponse> responses) {
@@ -102,7 +88,7 @@ public class ProductService implements IProductService {
 			return;
 		}
 		List<UUID> allVariantIds = responses.stream()
-				.filter(p -> p.getVariants() != null)
+				.filter(p -> p != null && p.getVariants() != null)
 				.flatMap(p -> p.getVariants().stream())
 				.map(ProductVariantResponse::getId)
 				.filter(java.util.Objects::nonNull)
@@ -111,13 +97,42 @@ public class ProductService implements IProductService {
 		if (allVariantIds.isEmpty()) {
 			return;
 		}
-		List<InventoryResponse> stocks = inventoryClient.getBulkStocks(allVariantIds).getData();
-		if (stocks == null || stocks.isEmpty()) {
+
+		Map<UUID, Integer> stockByVariant = new HashMap<>();
+		List<UUID> cacheMissIds = new ArrayList<>();
+		for (UUID vid : allVariantIds) {
+			Integer cached = productCacheManager.getCachedVariantStock(vid);
+			if (cached != null) {
+				stockByVariant.put(vid, cached);
+			} else {
+				cacheMissIds.add(vid);
+			}
+		}
+
+		if (!cacheMissIds.isEmpty()) {
+			List<InventoryResponse> stocks = inventoryClient.getBulkStocks(cacheMissIds).getData();
+			if (stocks != null) {
+				for (InventoryResponse stock : stocks) {
+					if (stock != null && stock.getVariantId() != null) {
+						Integer avail = stock.getAvailableQuantity() != null ? stock.getAvailableQuantity() : 0;
+						stockByVariant.put(stock.getVariantId(), avail);
+						productCacheManager.putVariantStock(stock.getVariantId(), avail);
+					}
+				}
+			}
+		}
+
+		if (stockByVariant.isEmpty()) {
 			return;
 		}
 		for (ProductResponse response : responses) {
-			if (response.getVariants() != null && !response.getVariants().isEmpty()) {
-				updatedProductStockResponse(response, stocks);
+			if (response != null && response.getVariants() != null) {
+				for (ProductVariantResponse variant : response.getVariants()) {
+					Integer avail = stockByVariant.get(variant.getId());
+					if (avail != null) {
+						variant.setStockQuantity(avail);
+					}
+				}
 			}
 		}
 	}
@@ -272,10 +287,21 @@ public class ProductService implements IProductService {
 
 	@Override
 	public List<ProductResponse> getProductsByIds(List<UUID> productIds) {
-		List<ProductResponse> response = new ArrayList<>();
-		for (UUID u : productIds) {
-			response.add(getActiveProductById(u));
+		if (productIds == null || productIds.isEmpty()) {
+			return Collections.emptyList();
 		}
-		return response;
+		List<ProductResponse> responses = new ArrayList<>();
+		for (UUID u : productIds.stream().filter(java.util.Objects::nonNull).distinct().toList()) {
+			try {
+				ProductResponse prod = dacProductDomain.getActiveProductById(u);
+				if (prod != null) {
+					responses.add(prod);
+				}
+			} catch (Exception ex) {
+				// Skip missing/inactive product cleanly when enriching bulk requests (e.g., Cart)
+			}
+		}
+		populateRealQuantitiesBulk(responses);
+		return responses;
 	}
 }

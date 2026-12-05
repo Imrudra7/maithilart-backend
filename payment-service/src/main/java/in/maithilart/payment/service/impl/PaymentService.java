@@ -45,12 +45,17 @@ import in.maithilart.payment.service.IPaymentService;
 import in.maithilart.payment.util.PaymentEventBridge;
 import in.maithilart.payment.util.PaymentEventMetadataProvider;
 import in.maithilart.payment.util.RazorpayKeyProvider;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 @Service
 @Transactional
 public class PaymentService implements IPaymentService {
 
 	private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
+	@PersistenceContext
+	private EntityManager entityManager;
 	
 	@Value("${upi.gateway.webhook.live-secret}")
 	private String gatewayLiveWebhookSecret;
@@ -95,11 +100,26 @@ public class PaymentService implements IPaymentService {
 		this.paymentEventBridge = paymentEventBridge;
 	}
 
+	private void acquirePaymentOrderLock(UUID orderId) {
+		if (entityManager == null || orderId == null) {
+			return;
+		}
+		try {
+			entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
+					.setParameter("lockKey", "pay-order:" + orderId)
+					.getSingleResult();
+		} catch (Exception ex) {
+			log.debug("Advisory payment lock skipped: {}", ex.getMessage());
+		}
+	}
+
 	@Override
 	public PaymentResponse createPayment(String userId, CreatePaymentRequest request) {
 
+		acquirePaymentOrderLock(request != null ? request.getOrderId() : null);
+
 		// 1. Order Fetch & Eligibility Check
-		OrderResponse order = fetchPayableOrder(request.getOrderId());
+		OrderResponse order = fetchPayableOrder(request.getOrderId(), userId);
 
 		// 2. Load or initialize canonical transaction for this order
 		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), userId);
@@ -158,8 +178,10 @@ public class PaymentService implements IPaymentService {
 	@Override
 	public PaymentResponse createPaymentUPIGateWay(MaithilPrincipal principal, CreatePaymentRequest request) {
 
+		acquirePaymentOrderLock(request != null ? request.getOrderId() : null);
+
 		// 1. Fetch payable order
-		OrderResponse order = fetchPayableOrder(request.getOrderId());
+		OrderResponse order = fetchPayableOrder(request.getOrderId(), principal.getUserId());
 
 		// 2. Load or initialize canonical transaction for this order (supports gateway switching / UPI retry)
 		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), principal.getUserId());
@@ -229,7 +251,8 @@ public class PaymentService implements IPaymentService {
 
 	@Override
 	public PaymentResponse createCodPayment(String userId, CreatePaymentRequest request) {
-		OrderResponse order = fetchPayableOrder(request.getOrderId());
+		acquirePaymentOrderLock(request != null ? request.getOrderId() : null);
+		OrderResponse order = fetchPayableOrder(request.getOrderId(), userId);
 		PaymentTransaction payment = resolveReusableTransaction(order.getOrderId(), userId);
 
 		if (payment.getPaymentId() == null) {
@@ -262,13 +285,29 @@ public class PaymentService implements IPaymentService {
 		return map(payment);
 	}
 
-	private OrderResponse fetchPayableOrder(UUID orderId) {
+	private OrderResponse fetchPayableOrder(UUID orderId, String expectedUserId) {
 		OrderResponse order = orderClient.getOrder(orderId).getData();
 		if (order == null) {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND);
 		}
-		if (MaithilConstants.ORDER_CANCELLED.equalsIgnoreCase(order.getStatus())) {
+		if (order.getUserId() != null && expectedUserId != null
+				&& !order.getUserId().toString().equals(expectedUserId)) {
+			throw new MaithilException(MaithilConstants.FORBIDDEN,
+					"You are not authorized to pay for this order");
+		}
+		String status = order.getStatus() != null ? order.getStatus().trim().toUpperCase() : "";
+		String payStatus = order.getPaymentStatus() != null ? order.getPaymentStatus().trim().toUpperCase() : "";
+		if (MaithilConstants.ORDER_CANCELLED.equalsIgnoreCase(status)) {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_CANCELLED_MESSAGE);
+		}
+		if (MaithilConstants.PAYMENT_SUCCESS.equalsIgnoreCase(payStatus)
+				|| "COD_PENDING".equalsIgnoreCase(payStatus)
+				|| String.valueOf(MaithilConstants.ORDER_CONFIRMED).equalsIgnoreCase(status)
+				|| String.valueOf(MaithilConstants.ORDER_PROCESSING).equalsIgnoreCase(status)
+				|| String.valueOf(MaithilConstants.ORDER_PACKED).equalsIgnoreCase(status)
+				|| String.valueOf(MaithilConstants.ORDER_SHIPPED).equalsIgnoreCase(status)
+				|| String.valueOf(MaithilConstants.ORDER_DELIVERED).equalsIgnoreCase(status)) {
+			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ALREADY_PAID_MESSAGE);
 		}
 		return order;
 	}
@@ -382,7 +421,8 @@ public class PaymentService implements IPaymentService {
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_NOT_FOUND));
 
 		// Idempotency
-		if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())) {
+		if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())
+				|| "COD_CONFIRMED".equalsIgnoreCase(payment.getStatus())) {
 			return;
 		}
 
@@ -455,7 +495,8 @@ public class PaymentService implements IPaymentService {
 			}
 
 			// 8. Already paid? Do not process again.
-			if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())) {
+			if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())
+					|| "COD_CONFIRMED".equalsIgnoreCase(payment.getStatus())) {
 				return;
 			}
 
@@ -566,11 +607,15 @@ public class PaymentService implements IPaymentService {
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.PAYMENT_NOT_FOUND));
 
 		validatePaymentOwner(payment);
+		acquirePaymentOrderLock(payment.getOrderId());
 
 		// Already verified (e.g. webhook completed before browser verify arrived): return 200 without republishing event
 		if (MaithilConstants.PAYMENT_SUCCESS.equals(payment.getStatus())) {
 			return map(payment);
 		}
+
+		// Ensure the underlying order was not cancelled or already settled via another method (e.g. COD)
+		fetchPayableOrder(payment.getOrderId(), payment.getUserId() != null ? payment.getUserId().toString() : null);
 
 		validateProviderOrder(payment, request);
 		verifyRazorpaySignature(request.getProviderOrderId(), request.getProviderPaymentId(),
@@ -705,7 +750,12 @@ public class PaymentService implements IPaymentService {
 				String.valueOf(MaithilConstants.ORDER_CONFIRMED),
 				MaithilConstants.PAYMENT_SUCCESS);
 
-		//cartClient.clearCart(payment.getUserId().toString());
+		try {
+			cartClient.clearCart(payment.getUserId().toString());
+		} catch (Exception ex) {
+			log.warn("Failed clearing cart after payment success for userId={}: {}",
+					payment.getUserId(), ex.getMessage());
+		}
 
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		if (principal != null) {

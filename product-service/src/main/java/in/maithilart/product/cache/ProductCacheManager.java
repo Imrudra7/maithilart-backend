@@ -22,7 +22,9 @@ public class ProductCacheManager {
 	private static final Logger log = LoggerFactory.getLogger(ProductCacheManager.class);
 	private static final Duration PRODUCT_CACHE_TTL = Duration.ofMinutes(MaithilConstants.CacheConstants.TTL_MINUTES);
 	private static final Duration CATALOG_LIST_CACHE_TTL = Duration.ofSeconds(30);
+	private static final Duration STOCK_CACHE_TTL = Duration.ofSeconds(10);
 	private static final String ACTIVE_PRODUCTS_LIST_KEY = "product:active:all";
+	private static final String VARIANT_STOCK_KEY_PREFIX = "product:variant-stock:";
 
 	private final MaithilCacheManager cacheManager;
 
@@ -142,6 +144,20 @@ public class ProductCacheManager {
 		put(response);
 
 		return response;
+	}
+
+	public Integer getCachedVariantStock(UUID variantId) {
+		if (variantId == null) {
+			return null;
+		}
+		return cacheManager.get(VARIANT_STOCK_KEY_PREFIX + variantId, Integer.class);
+	}
+
+	public void putVariantStock(UUID variantId, Integer availableQuantity) {
+		if (variantId == null || availableQuantity == null) {
+			return;
+		}
+		cacheManager.put(VARIANT_STOCK_KEY_PREFIX + variantId, availableQuantity, STOCK_CACHE_TTL);
 	}
 
 	public ProductResponse getOrLoad(String slug, Supplier<ProductResponse> loader) {

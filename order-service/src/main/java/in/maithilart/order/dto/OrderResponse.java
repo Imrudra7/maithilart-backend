@@ -9,6 +9,8 @@ public class OrderResponse {
 
     private UUID orderId;
 
+    private UUID userId;
+
     private String status;
 
     private String paymentStatus;
@@ -39,6 +41,14 @@ public class OrderResponse {
 
     public void setOrderId(UUID orderId) {
         this.orderId = orderId;
+    }
+
+    public UUID getUserId() {
+        return userId;
+    }
+
+    public void setUserId(UUID userId) {
+        this.userId = userId;
     }
 
     public String getStatus() {

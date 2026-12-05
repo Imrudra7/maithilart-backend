@@ -83,7 +83,8 @@ public class InventoryService implements IInventoryService {
         int rowsUpdated = stockRepository.reserveStockAtomic(variantId, qty);
 
         if (rowsUpdated == 0) {
-            throw new RuntimeException("Insufficient stock or variant not found for ID: " + variantId);
+            throw new MaithilException(MaithilConstants.FAILED_STATUS,
+                    "Insufficient stock or variant not found for ID: " + variantId);
         }
 
         VariantStock after = getStockAfterMutation(variantId);
@@ -399,7 +400,7 @@ public class InventoryService implements IInventoryService {
         }
         for (OrderItemResponse item : items) {
             int qty = item.getQuantity() != null ? item.getQuantity() : 0;
-            if (qty <= 0) {
+            if (qty <= 0 || item.getVariantId() == null) {
                 continue;
             }
             reserveStock(item.getVariantId(), qty, orderId);

@@ -117,13 +117,17 @@ public class CartService implements ICartService {
 
 			ProductResponse product = productMap.get(cartItem.getProductId());
 
-			if (product == null) {
+			if (product == null || !product.isActive() || product.getVariants() == null) {
 				continue;
 			}
 
 			ProductVariantResponse variant = product.getVariants().stream()
-					.filter(v -> v.getId().equals(cartItem.getVariantId())).findFirst()
-					.orElseThrow(() -> new MaithilException(MaithilConstants.FAILED_STATUS, "Variant not found"));
+					.filter(v -> v != null && cartItem.getVariantId().equals(v.getId()))
+					.findFirst()
+					.orElse(null);
+			if (variant == null) {
+				continue;
+			}
 
 			CartItemResponse itemResponse = new CartItemResponse();
 
@@ -273,11 +277,47 @@ public class CartService implements ICartService {
 		return getCart(userId);
 	}
 
+	private void validateProductVariantStock(UUID productId, UUID variantId, int desiredQuantity) {
+		if (variantId == null) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "variantId is required");
+		}
+		if (desiredQuantity < 1 || desiredQuantity > 100) {
+			throw new MaithilException(MaithilConstants.INVALID_QUANTITY,
+					"Quantity must be between 1 and 100 per cart line item");
+		}
+		List<ProductResponse> products = productClient.getProducts(Collections.singletonList(productId));
+		ProductResponse product = products == null ? null
+				: products.stream()
+						.filter(p -> p != null && productId.equals(p.getId()))
+						.findFirst()
+						.orElse(null);
+		if (product == null || !product.isActive() || product.getVariants() == null) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "Product is unavailable or inactive");
+		}
+		ProductVariantResponse variant = product.getVariants().stream()
+				.filter(v -> v != null && variantId.equals(v.getId()))
+				.findFirst()
+				.orElse(null);
+		if (variant == null || !variant.isActive()) {
+			throw new MaithilException(MaithilConstants.INVALID_DATA, "Selected product variant is unavailable");
+		}
+		Integer availableStock = variant.getStockQuantity();
+		if (availableStock != null && desiredQuantity > availableStock) {
+			if (availableStock <= 0) {
+				throw new MaithilException(MaithilConstants.INVALID_QUANTITY, "Product variant is currently out of stock");
+			}
+			throw new MaithilException(MaithilConstants.INVALID_QUANTITY,
+					"Only " + availableStock + " unit(s) available in stock");
+		}
+	}
+
 	private CartResponse increaseCartQuantity(UpdateCartItemRequest request, String userId) {
 
 		CartItem item = loadOwnedCartItem(request.getCartItemId(), userId);
+		int desiredQuantity = item.getQuantity() + 1;
+		validateProductVariantStock(item.getProductId(), item.getVariantId(), desiredQuantity);
 
-		item.setQuantity(item.getQuantity() + 1);
+		item.setQuantity(desiredQuantity);
 
 		cartItemRepository.save(item);
 
@@ -337,11 +377,15 @@ public class CartService implements ICartService {
 		Optional<CartItem> existingItem = cartItemRepository.findByCartIdAndProductIdAndVariantIdOrderByCreatedAtAsc(
 				cart.getCartId(), request.getProductId(), request.getVariantId());
 
+		int desiredQuantity = existingItem.map(ci -> ci.getQuantity() + request.getQuantity())
+				.orElse(request.getQuantity());
+		validateProductVariantStock(request.getProductId(), request.getVariantId(), desiredQuantity);
+
 		if (existingItem.isPresent()) {
 
 			CartItem item = existingItem.get();
 
-			item.setQuantity(item.getQuantity() + request.getQuantity());
+			item.setQuantity(desiredQuantity);
 
 			cartItemRepository.save(item);
 

@@ -1,5 +1,6 @@
 package in.maithilart.notification.service;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +22,7 @@ import org.springframework.util.StringUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
+import in.maithilart.common.cache.MaithilCacheManager;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.exception.MaithilException;
 import in.maithilart.notification.dto.NewsletterSubscribeRequest;
@@ -43,6 +45,8 @@ import in.maithilart.notification.util.NotificationEventBridge;
 public class NotificationSubscriptionService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationSubscriptionService.class);
+    private static final Duration PREF_CACHE_TTL = Duration.ofSeconds(20);
+    private static final String PREF_USER_KEY_PREFIX = "notif:pref:user:";
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -71,6 +75,8 @@ public class NotificationSubscriptionService {
     private final SmsNotificationRepository smsNotificationRepository;
     private final PushNotificationRepository pushNotificationRepository;
     private final NotificationEventBridge notificationEventBridge;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MaithilCacheManager cacheManager;
 
     public NotificationSubscriptionService(
             NotificationSubscriptionPreferenceRepository prefRepository,
@@ -106,13 +112,28 @@ public class NotificationSubscriptionService {
 
     @Transactional
     public NotificationPreferenceResponse getOrCreateForUser(UUID userId, String email) {
+        if (userId != null && cacheManager != null) {
+            NotificationPreferenceResponse cached = cacheManager.get(
+                    PREF_USER_KEY_PREFIX + userId, NotificationPreferenceResponse.class);
+            if (cached != null) {
+                return cached;
+            }
+        }
         Optional<NotificationSubscriptionPreference> fastExisting = prefRepository.findByUserId(userId);
         if (fastExisting.isPresent()) {
-            return toResponse(fastExisting.get());
+            NotificationPreferenceResponse res = toResponse(fastExisting.get());
+            if (userId != null && cacheManager != null) {
+                cacheManager.put(PREF_USER_KEY_PREFIX + userId, res, PREF_CACHE_TTL);
+            }
+            return res;
         }
         acquireUserPreferenceLock(userId);
         NotificationSubscriptionPreference pref = findOrCreateUserEntity(userId, email);
-        return toResponse(pref);
+        NotificationPreferenceResponse res = toResponse(pref);
+        if (userId != null && cacheManager != null) {
+            cacheManager.put(PREF_USER_KEY_PREFIX + userId, res, PREF_CACHE_TTL);
+        }
+        return res;
     }
 
     @Transactional
@@ -152,7 +173,11 @@ public class NotificationSubscriptionService {
                 pref.setPromotions(request.getPromotions());
             }
         }
-        return toResponse(prefRepository.save(pref));
+        NotificationPreferenceResponse updated = toResponse(prefRepository.save(pref));
+        if (userId != null && cacheManager != null) {
+            cacheManager.put(PREF_USER_KEY_PREFIX + userId, updated, PREF_CACHE_TTL);
+        }
+        return updated;
     }
 
     @Transactional
@@ -175,6 +200,9 @@ public class NotificationSubscriptionService {
             pref.setPhoneNumber(request.getPhoneNumber().trim());
         }
         NotificationSubscriptionPreference saved = prefRepository.save(pref);
+        if (saved.getUserId() != null && cacheManager != null) {
+            cacheManager.delete(PREF_USER_KEY_PREFIX + saved.getUserId());
+        }
         notificationEventBridge.publishNewsletterSubscribed(saved, request.getFullName());
         return toResponse(saved);
     }
@@ -223,7 +251,11 @@ public class NotificationSubscriptionService {
             pref.setPromotions(Boolean.FALSE);
             pref.setCartReminders(Boolean.FALSE);
         }
-        return toResponse(prefRepository.save(pref));
+        NotificationSubscriptionPreference saved = prefRepository.save(pref);
+        if (saved.getUserId() != null && cacheManager != null) {
+            cacheManager.delete(PREF_USER_KEY_PREFIX + saved.getUserId());
+        }
+        return toResponse(saved);
     }
 
     @Transactional(readOnly = true)

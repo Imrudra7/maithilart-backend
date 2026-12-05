@@ -8,6 +8,7 @@ import in.maithilart.user.dto.UserProfileRequest;
 import in.maithilart.user.dto.UserProfileResponse;
 import in.maithilart.user.service.IUserProfileService;
 import in.maithilart.user.utils.UserCurrentUserProvider;
+import jakarta.validation.Valid;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,7 +44,7 @@ public class UserProfileController {
 
 	@PutMapping
 	@PreAuthorize("hasRole('USER')")
-	public ResponseEntity<MaithilResponse<UserProfileResponse>> updateProfile(@RequestBody UserProfileRequest updatedData) {
+	public ResponseEntity<MaithilResponse<UserProfileResponse>> updateProfile(@Valid @RequestBody UserProfileRequest updatedData) {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		UserProfileResponse profile = profileService.updateProfile(principal.getUserId(), updatedData);
 

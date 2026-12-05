@@ -4,12 +4,17 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import feign.FeignException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -108,9 +113,15 @@ public class OrderService implements IOrderService {
 
 		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
 
+		return buildOrderResponse(order, address, orderItems, true);
+	}
+
+	private OrderResponse buildOrderResponse(Order order, OrderAddress address, List<OrderItem> orderItems,
+			boolean includeAddressOrderId) {
 		OrderResponse response = new OrderResponse();
 
 		response.setOrderId(order.getId());
+		response.setUserId(order.getUserId());
 		response.setStatus(order.getStatus());
 		response.setPaymentStatus(order.getPaymentStatus());
 
@@ -124,57 +135,51 @@ public class OrderService implements IOrderService {
 		response.setCreatedAt(order.getCreatedAt());
 		response.setUpdatedAt(order.getUpdatedAt());
 
-		OrderAddressResponse addressResponse = new OrderAddressResponse();
-		
-		addressResponse.setOrderId(address.getOrderId());
-		addressResponse.setFullName(address.getFullName());
-		addressResponse.setPhoneNumber(address.getPhoneNumber());
-		addressResponse.setAddressLine1(address.getAddressLine1());
-		addressResponse.setAddressLine2(address.getAddressLine2());
-		addressResponse.setLandmark(address.getLandmark());
-		addressResponse.setCity(address.getCity());
-		addressResponse.setState(address.getState());
-		addressResponse.setCountry(address.getCountry());
-		addressResponse.setPostalCode(address.getPostalCode());
-		
-
-		response.setAddress(addressResponse);
-
-		List<OrderItemResponse> items = new ArrayList<>();
-
-		for (OrderItem item : orderItems) {
-
-			OrderItemResponse itemResponse = new OrderItemResponse();
-
-			itemResponse.setOrderItemId(item.getId());
-			itemResponse.setProductId(item.getProductId());
-			itemResponse.setVariantId(item.getVariantId());
-
-			itemResponse.setProductName(item.getProductName());
-			itemResponse.setVariantLabel(item.getVariantLabel());
-			itemResponse.setImageUrl(item.getImageUrl());
-
-			itemResponse.setQuantity(item.getQuantity());
-
-			itemResponse.setPackSize(item.getPackSize());
-			itemResponse.setUom(item.getUom());
-
-			itemResponse.setUnitPrice(item.getUnitPrice());
-			itemResponse.setDiscountedPrice(item.getSalePrice());
-
-			itemResponse.setTotalAmount(item.getLineTotal());
-
-			items.add(itemResponse);
+		if (address != null) {
+			OrderAddressResponse addressResponse = new OrderAddressResponse();
+			if (includeAddressOrderId) {
+				addressResponse.setOrderId(address.getOrderId());
+			}
+			addressResponse.setFullName(address.getFullName());
+			addressResponse.setPhoneNumber(address.getPhoneNumber());
+			addressResponse.setAddressLine1(address.getAddressLine1());
+			addressResponse.setAddressLine2(address.getAddressLine2());
+			addressResponse.setLandmark(address.getLandmark());
+			addressResponse.setCity(address.getCity());
+			addressResponse.setState(address.getState());
+			addressResponse.setCountry(address.getCountry());
+			addressResponse.setPostalCode(address.getPostalCode());
+			response.setAddress(addressResponse);
 		}
 
+		List<OrderItemResponse> items = new ArrayList<>();
+		if (orderItems != null) {
+			for (OrderItem item : orderItems) {
+				OrderItemResponse itemResponse = new OrderItemResponse();
+				itemResponse.setOrderItemId(item.getId());
+				itemResponse.setProductId(item.getProductId());
+				itemResponse.setVariantId(item.getVariantId());
+				itemResponse.setProductName(item.getProductName());
+				itemResponse.setVariantLabel(item.getVariantLabel());
+				itemResponse.setImageUrl(item.getImageUrl());
+				itemResponse.setQuantity(item.getQuantity());
+				itemResponse.setPackSize(item.getPackSize());
+				itemResponse.setUom(item.getUom());
+				itemResponse.setUnitPrice(item.getUnitPrice());
+				itemResponse.setDiscountedPrice(item.getSalePrice());
+				itemResponse.setTotalAmount(item.getLineTotal());
+				items.add(itemResponse);
+			}
+		}
 		response.setItems(items);
-
 		return response;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_CANCELLED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
 	@Override
 	public OrderResponse cancelOrder(UUID orderId, String userId) throws Exception{
+
+		acquireUserOrderLock(userId);
 
 		Order order = orderRepository.findByIdAndUserId(orderId, UUID.fromString(userId)).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
@@ -195,9 +200,12 @@ public class OrderService implements IOrderService {
 
 		Order saved = orderRepository.save(order);
 
+		OrderResponse cancelledResponse = getOrder(orderId, userId);
+		releaseOrderInventorySafely(orderId, cancelledResponse.getItems());
+
 		addMetadataIfAvailable(saved);
 
-		return getOrder(orderId, userId);
+		return cancelledResponse;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_ADDRESS_UPDATED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
@@ -443,8 +451,14 @@ public class OrderService implements IOrderService {
 
 		orderItemRepository.saveAll(orderItems);
 
-		OrderResponse createdResponse = getOrder(orderId, userId);
-		orderEventBridge.publishOrderCreated(createdResponse, order, buildPrincipalMetadata());
+		OrderResponse createdResponse = buildOrderResponse(order, address, orderItems, true);
+		reserveOrderInventoryOrFail(orderId, createdResponse.getItems());
+		try {
+			orderEventBridge.publishOrderCreated(createdResponse, order, buildPrincipalMetadata());
+		} catch (RuntimeException ex) {
+			releaseOrderInventorySafely(orderId, createdResponse.getItems());
+			throw ex;
+		}
 
 		return createdResponse;
 	}
@@ -575,7 +589,38 @@ public class OrderService implements IOrderService {
 			stale.setStatus(MaithilConstants.ORDER_CANCELLED);
 			stale.setPaymentStatus(MaithilConstants.ORDER_PAYMENT_FAILED);
 			orderRepository.save(stale);
+			releaseOrderInventorySafely(stale.getId(), Collections.emptyList());
 			orderEventBridge.publishOrderCancelled(stale, "Replaced by updated cart checkout");
+		}
+	}
+
+	private void reserveOrderInventoryOrFail(UUID orderId, List<OrderItemResponse> items) {
+		if (orderId == null || items == null || items.isEmpty()) {
+			return;
+		}
+		try {
+			inventoryClient.reserveOrder(orderId, items);
+		} catch (FeignException ex) {
+			if (ex.status() >= 400 && ex.status() < 500) {
+				throw new MaithilException(MaithilConstants.FAILED_STATUS,
+						"Insufficient stock to reserve order items");
+			}
+			log.warn("Synchronous inventory reserve skipped (inventory unavailable) for orderId={}: {}",
+					orderId, ex.getMessage());
+		} catch (Exception ex) {
+			log.warn("Synchronous inventory reserve skipped for orderId={}: {}", orderId, ex.getMessage());
+		}
+	}
+
+	private void releaseOrderInventorySafely(UUID orderId, List<OrderItemResponse> items) {
+		if (orderId == null) {
+			return;
+		}
+		try {
+			inventoryClient.releaseOrder(orderId, items != null ? items : Collections.emptyList());
+		} catch (Exception ex) {
+			log.warn("Synchronous inventory release failed for orderId={} (async EventBus will retry): {}",
+					orderId, ex.getMessage());
 		}
 	}
 
@@ -653,14 +698,21 @@ public class OrderService implements IOrderService {
 	public List<OrderResponse> getOrders(String userId) {
 
 		List<Order> orders = orderRepository.findByUserIdOrderByCreatedAtDesc(UUID.fromString(userId));
-
-		List<OrderResponse> responses = new ArrayList<>();
-
-		for (Order order : orders) {
-
-			responses.add(getOrder(order.getId(), userId));
+		if (orders == null || orders.isEmpty()) {
+			return Collections.emptyList();
 		}
 
+		List<UUID> orderIds = orders.stream().map(Order::getId).toList();
+		Map<UUID, OrderAddress> addressMap = orderAddressRepository.findByOrderIdIn(orderIds).stream()
+				.collect(Collectors.toMap(OrderAddress::getOrderId, Function.identity(), (a, b) -> a));
+		Map<UUID, List<OrderItem>> itemsByOrder = orderItemRepository.findByOrderIdInOrderByCreatedAtAsc(orderIds).stream()
+				.collect(Collectors.groupingBy(OrderItem::getOrderId));
+
+		List<OrderResponse> responses = new ArrayList<>(orders.size());
+		for (Order order : orders) {
+			responses.add(buildOrderResponse(order, addressMap.get(order.getId()),
+					itemsByOrder.getOrDefault(order.getId(), Collections.emptyList()), true));
+		}
 		return responses;
 	}
 
@@ -719,66 +771,7 @@ public class OrderService implements IOrderService {
 
 		List<OrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
 
-		OrderResponse response = new OrderResponse();
-
-		response.setOrderId(order.getId());
-		response.setStatus(order.getStatus());
-		response.setPaymentStatus(order.getPaymentStatus());
-
-		response.setItemTotalAmount(order.getSubtotalAmount());
-		response.setDiscountedItemTotalAmount(order.getSubtotalAmount().subtract(
-				order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO));
-		response.setHandlingFee(order.getHandlingFee());
-		response.setPlatformFee(order.getPlatformFee());
-		response.setDeliveryPartnerFee(order.getDeliveryPartnerFee());
-		response.setToPay(order.getTotalAmount());
-		response.setCreatedAt(order.getCreatedAt());
-		response.setUpdatedAt(order.getUpdatedAt());
-
-		OrderAddressResponse addressResponse = new OrderAddressResponse();
-
-		addressResponse.setFullName(address.getFullName());
-		addressResponse.setPhoneNumber(address.getPhoneNumber());
-		addressResponse.setAddressLine1(address.getAddressLine1());
-		addressResponse.setAddressLine2(address.getAddressLine2());
-		addressResponse.setLandmark(address.getLandmark());
-		addressResponse.setCity(address.getCity());
-		addressResponse.setState(address.getState());
-		addressResponse.setCountry(address.getCountry());
-		addressResponse.setPostalCode(address.getPostalCode());
-
-		response.setAddress(addressResponse);
-
-		List<OrderItemResponse> items = new ArrayList<>();
-
-		for (OrderItem item : orderItems) {
-
-			OrderItemResponse itemResponse = new OrderItemResponse();
-
-			itemResponse.setOrderItemId(item.getId());
-			itemResponse.setProductId(item.getProductId());
-			itemResponse.setVariantId(item.getVariantId());
-
-			itemResponse.setProductName(item.getProductName());
-			itemResponse.setVariantLabel(item.getVariantLabel());
-			itemResponse.setImageUrl(item.getImageUrl());
-
-			itemResponse.setQuantity(item.getQuantity());
-
-			itemResponse.setPackSize(item.getPackSize());
-			itemResponse.setUom(item.getUom());
-
-			itemResponse.setUnitPrice(item.getUnitPrice());
-			itemResponse.setDiscountedPrice(item.getSalePrice());
-
-			itemResponse.setTotalAmount(item.getLineTotal());
-
-			items.add(itemResponse);
-		}
-
-		response.setItems(items);
-
-		return response;
+		return buildOrderResponse(order, address, orderItems, false);
 	}
 	private void addMetadataIfAvailable(Object anyInput) {
 
