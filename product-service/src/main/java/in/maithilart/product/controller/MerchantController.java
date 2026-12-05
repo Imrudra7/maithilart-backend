@@ -92,4 +92,38 @@ public class MerchantController {
                 )
         );
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping(value = "/admin/merchant/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<MaithilResponse<MerchantResponse>> updateMerchant(
+            @PathVariable UUID id,
+            @RequestPart("details") MerchantRequest request,
+            @RequestPart(value = "image", required = false) MultipartFile imageFile) throws IOException {
+
+        if (imageFile != null && !imageFile.isEmpty()) {
+            String imageUrl = imageService.uploadImage(imageFile, "merchants");
+            request.setImageUrl(imageUrl);
+        }
+
+        MerchantResponse response = merchantService.updateMerchant(id, request);
+        return ResponseEntity.ok(
+                MaithilResponse.success(
+                        MaithilConstants.MERCHANT_FETCHED,
+                        "Merchant updated successfully",
+                        response
+                )
+        );
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/admin/merchant/{id}/toggle-status")
+    public ResponseEntity<MaithilResponse<MerchantResponse>> toggleMerchantStatus(@PathVariable UUID id) {
+        return ResponseEntity.ok(
+                MaithilResponse.success(
+                        MaithilConstants.MERCHANT_FETCHED,
+                        "Merchant status updated successfully",
+                        merchantService.toggleMerchantStatus(id)
+                )
+        );
+    }
 }

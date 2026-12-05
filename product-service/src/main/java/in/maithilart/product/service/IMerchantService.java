@@ -15,4 +15,8 @@ public interface IMerchantService {
     MerchantResponse getMerchantById(UUID id);
 
 	List<MerchantResponse> getAllMerchants();
+
+    MerchantResponse updateMerchant(UUID id, MerchantRequest request);
+
+    MerchantResponse toggleMerchantStatus(UUID id);
 }

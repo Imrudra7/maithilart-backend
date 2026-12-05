@@ -65,4 +65,33 @@ public class CategoryController {
                 )
         );
     }
+
+    // 4. Update Category
+    @PutMapping("/admin/category/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<MaithilResponse<CategoryResponse>> updateCategory(
+            @PathVariable UUID id,
+            @RequestBody CategoryRequest request) {
+
+        return ResponseEntity.ok(
+                MaithilResponse.success(
+                        MaithilConstants.CATEGORY_CREATED,
+                        "Category updated successfully",
+                        categoryService.updateCategory(id, request)
+                )
+        );
+    }
+
+    // 5. Toggle Category Active Status
+    @PatchMapping("/admin/category/{id}/toggle-status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<MaithilResponse<CategoryResponse>> toggleCategoryStatus(@PathVariable UUID id) {
+        return ResponseEntity.ok(
+                MaithilResponse.success(
+                        MaithilConstants.CATEGORIES_FETCHED,
+                        "Category status updated successfully",
+                        categoryService.toggleCategoryStatus(id)
+                )
+        );
+    }
 }

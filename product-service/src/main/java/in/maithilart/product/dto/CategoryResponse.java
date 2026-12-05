@@ -8,8 +8,10 @@ public class CategoryResponse {
     
     private UUID id;
     private String name;
+    private String slug;
     private Integer level;
     private UUID parentId;
+    private UUID merchantId;
     private boolean isActive;
     
     // 🔥 Nested Children List (Tree Structure ke liye)
@@ -22,8 +24,14 @@ public class CategoryResponse {
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
 
+    public String getSlug() { return slug; }
+    public void setSlug(String slug) { this.slug = slug; }
+
     public UUID getParentId() { return parentId; }
     public void setParentId(UUID parentId) { this.parentId = parentId; }
+
+    public UUID getMerchantId() { return merchantId; }
+    public void setMerchantId(UUID merchantId) { this.merchantId = merchantId; }
 
     public Integer getLevel() {
 		return level;

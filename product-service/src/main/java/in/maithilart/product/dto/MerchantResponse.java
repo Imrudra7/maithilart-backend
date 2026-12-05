@@ -11,7 +11,9 @@ public class MerchantResponse {
     private String profileImageUrl;
     private boolean isActive;
     private Instant createdAt;
-	private String location;
+    private String location;
+    private String bio;
+    private String contactNumber;
 
     // Getters & Setters
     public UUID getId() { return id; }
@@ -40,8 +42,18 @@ public class MerchantResponse {
 		
 	}
 	public void setLocation(String location) {
-
-		this.location = location;;
-		
+		this.location = location;
+	}
+	public String getBio() {
+		return bio;
+	}
+	public void setBio(String bio) {
+		this.bio = bio;
+	}
+	public String getContactNumber() {
+		return contactNumber;
+	}
+	public void setContactNumber(String contactNumber) {
+		this.contactNumber = contactNumber;
 	}
 }

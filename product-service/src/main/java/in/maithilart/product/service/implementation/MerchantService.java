@@ -94,6 +94,60 @@ public class MerchantService implements IMerchantService {
 		}).collect(Collectors.toList());
 	}
 
+	@Transactional
+	@Override
+	public MerchantResponse updateMerchant(UUID id, MerchantRequest request) {
+		Merchant merchant = merchantRepository.findById(id)
+				.orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND,
+						"Merchant not found with ID: " + id));
+
+		if (request.getName() != null && !request.getName().isBlank()) {
+			merchant.setName(request.getName().trim());
+		}
+
+		MerchantDetails details = merchant.getMerchantDetails();
+		if (details == null) {
+			details = new MerchantDetails();
+			details.setMerchant(merchant);
+			merchant.setMerchantDetails(details);
+		}
+
+		if (request.getBio() != null) {
+			details.setBio(request.getBio());
+		}
+		if (request.getContactNumber() != null) {
+			details.setContactNumber(request.getContactNumber());
+		}
+		if (request.getLocation() != null) {
+			details.setLocation(request.getLocation());
+		}
+		if (request.getImageUrl() != null && !request.getImageUrl().isBlank()) {
+			details.setProfileImageUrl(request.getImageUrl());
+		}
+
+		Merchant saved = merchantRepository.save(merchant);
+		merchantDetailsRepository.save(details);
+
+		MerchantResponse response = mapToResponse(saved);
+		merchantCacheManager.put(response);
+		return response;
+	}
+
+	@Transactional
+	@Override
+	public MerchantResponse toggleMerchantStatus(UUID id) {
+		Merchant merchant = merchantRepository.findById(id)
+				.orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND,
+						"Merchant not found with ID: " + id));
+
+		merchant.setActive(!merchant.isActive());
+		Merchant saved = merchantRepository.save(merchant);
+
+		MerchantResponse response = mapToResponse(saved);
+		merchantCacheManager.put(response);
+		return response;
+	}
+
 	// Helper Mapper
 	private MerchantResponse mapToResponse(Merchant m) {
 		MerchantResponse res = new MerchantResponse();
@@ -101,11 +155,14 @@ public class MerchantService implements IMerchantService {
 		res.setName(m.getName());
 		res.setMerchantCode(m.getMerchantCode());
 		res.setActive(m.isActive());
+		res.setCreatedAt(m.getCreatedAt());
 
-		// Agar details exist karti hain toh image aur location set karo
+		// Agar details exist karti hain toh image, location, bio aur contact set karo
 		if (m.getMerchantDetails() != null) {
 			res.setProfileImageUrl(m.getMerchantDetails().getProfileImageUrl());
 			res.setLocation(m.getMerchantDetails().getLocation());
+			res.setBio(m.getMerchantDetails().getBio());
+			res.setContactNumber(m.getMerchantDetails().getContactNumber());
 		}
 		return res;
 	}

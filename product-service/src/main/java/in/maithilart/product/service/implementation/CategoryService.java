@@ -1,5 +1,7 @@
 package in.maithilart.product.service.implementation;
 
+import in.maithilart.common.constants.MaithilConstants;
+import in.maithilart.common.exception.MaithilException;
 import in.maithilart.product.cache.CategoryCacheManager;
 import in.maithilart.product.dto.CategoryRequest;
 import in.maithilart.product.dto.CategoryResponse;
@@ -74,10 +76,68 @@ public class CategoryService implements ICategoryService {
         CategoryResponse response = new CategoryResponse();
         response.setId(category.getId());
         response.setName(category.getName());
+        response.setSlug(category.getSlug());
         response.setParentId(category.getParentId());
-         response.setLevel(category.getLevel()); // 👈 CategoryResponse DTO mein ye field add kar lena
+        response.setMerchantId(category.getMerchantId());
+        response.setLevel(category.getLevel()); // 👈 CategoryResponse DTO mein ye field add kar lena
         response.setActive(category.isActive());
         response.setChildren(new ArrayList<>());
+        return response;
+    }
+
+    @Transactional
+    @Override
+    public CategoryResponse updateCategory(UUID id, CategoryRequest request) {
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND,
+                        "Category not found with ID: " + id));
+
+        UUID previousMerchantId = category.getMerchantId();
+
+        if (request.getName() != null && !request.getName().isBlank()) {
+            String trimmed = request.getName().trim();
+            if (!trimmed.equals(category.getName())) {
+                category.setName(trimmed);
+                category.setSlug(generateSlug(trimmed));
+            }
+        }
+
+        if (request.getParentId() == null) {
+            category.setParentId(null);
+            category.setLevel(0);
+        } else {
+            if (request.getParentId().equals(id)) {
+                throw new MaithilException(MaithilConstants.FAILED_STATUS, "Category cannot be its own parent");
+            }
+            Category parent = categoryRepository.findById(request.getParentId())
+                    .orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND,
+                            "Parent category not found"));
+            category.setParentId(parent.getId());
+            category.setLevel((parent.getLevel() != null ? parent.getLevel() : 0) + 1);
+        }
+
+        category.setMerchantId(request.getMerchantId());
+
+        Category saved = categoryRepository.save(category);
+        CategoryResponse response = mapToResponse(saved);
+        categoryCacheManager.put(response);
+        categoryCacheManager.evictAllLists(previousMerchantId);
+        categoryCacheManager.evictAllLists(saved.getMerchantId());
+        return response;
+    }
+
+    @Transactional
+    @Override
+    public CategoryResponse toggleCategoryStatus(UUID id) {
+        Category category = categoryRepository.findById(id)
+                .orElseThrow(() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND,
+                        "Category not found with ID: " + id));
+
+        category.setActive(!category.isActive());
+        Category saved = categoryRepository.save(category);
+        CategoryResponse response = mapToResponse(saved);
+        categoryCacheManager.put(response);
+        categoryCacheManager.evictAllLists(saved.getMerchantId());
         return response;
     }
     private String generateSlug(String name) {

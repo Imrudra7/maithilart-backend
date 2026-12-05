@@ -15,4 +15,9 @@ public interface ICategoryService {
 
     // 3. Get Flat List (Dropdowns ke liye fast hota hai)
     List<CategoryResponse> getAllCategoriesFlat(UUID merchantId);
+
+    // 4. Update & Toggle
+    CategoryResponse updateCategory(UUID id, CategoryRequest request);
+
+    CategoryResponse toggleCategoryStatus(UUID id);
 }
