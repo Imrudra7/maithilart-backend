@@ -694,6 +694,18 @@ function main() {
       "Discovered live during EXT-01 (POST /auth/admin/refresh after logout-all-devices returned 500).",
       "Throw SecurityException in RefreshTokenService.validate() with @Transactional(noRollbackFor=SecurityException.class) and map SecurityException -> 401 UNAUTHORIZED in AuthExceptionHandler.",
     ],
+    [
+      "BUG-48",
+      "CRITICAL",
+      "P0",
+      "NOT WORKING",
+      "cart-service, maithilhaat (User Frontend)",
+      "CART-03",
+      "Storefront Cart '+' Button Sent method=\"INCREASE\" Rejected 400 by Backend CartService",
+      "maithilhaat/app/cart/page.tsx line 160 sent method=\"INCREASE\" / \"DECREASE\" on PATCH /cart/api while backend CartService.updateCart() only accepted \"CART_INCREASE_ITEM\" / \"CART_DECREASE_ITEM\", causing live production error \"Unsupported cart update method: INCREASE\" (toast: \"Could not update quantity\").",
+      "Reproduced live in C:\\PRODUCTION\\maithilart-backend\\logs\\cart-service.log (20:06:32) and verified in app/cart/page.tsx + CartService.java.",
+      "Normalize INCREASE/INCREASE_ITEM -> CART_INCREASE_ITEM and DECREASE/DECREASE_ITEM -> CART_DECREASE_ITEM in CartService.updateCart(), update app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM and surface specific backend error messages.",
+    ],
   ];
 
   const devNotesByBugId = {
@@ -884,6 +896,10 @@ function main() {
     "BUG-47": [
       "FIXED",
       "RefreshTokenService.validate() throws SecurityException (noRollbackFor preserving reuse-attack revocation) and AuthExceptionHandler returns 401 UNAUTHORIZED.",
+    ],
+    "BUG-48": [
+      "FIXED",
+      "CartService.updateCart() accepts both CART_INCREASE_ITEM/CART_DECREASE_ITEM and INCREASE/DECREASE aliases; updated maithilhaat/app/cart/page.tsx to send CART_INCREASE_ITEM/CART_DECREASE_ITEM with exact error details.",
     ],
   };
 

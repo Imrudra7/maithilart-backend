@@ -68,12 +68,24 @@ export async function runCartTests() {
     assert(dec.status === 200 && dec.json?.data?.items?.[0]?.quantity === 1, `Decrease failed: ${dec.status} ${dec.text}`, {
       httpStatus: dec.status,
     });
+    const incAlias = await userA.client.request("PATCH", "/cart/api", {
+      body: { cartItemId: userACartItemId, method: "INCREASE" },
+    });
+    assert(incAlias.status === 200 && incAlias.json?.data?.items?.[0]?.quantity === 2, `INCREASE alias failed: ${incAlias.status} ${incAlias.text}`, {
+      httpStatus: incAlias.status,
+    });
+    const decAlias = await userA.client.request("PATCH", "/cart/api", {
+      body: { cartItemId: userACartItemId, method: "DECREASE" },
+    });
+    assert(decAlias.status === 200 && decAlias.json?.data?.items?.[0]?.quantity === 1, `DECREASE alias failed: ${decAlias.status} ${decAlias.text}`, {
+      httpStatus: decAlias.status,
+    });
     return {
       status: "PASS",
       httpStatus: 200,
-      latencyMs: inc.durationMs + dec.durationMs,
-      expected: "Quantity transitions 1 -> 2 -> 1",
-      actual: `qty after inc=2, after dec=1`,
+      latencyMs: inc.durationMs + dec.durationMs + incAlias.durationMs + decAlias.durationMs,
+      expected: "Quantity transitions 1 -> 2 -> 1 for both CART_* and INCREASE/DECREASE aliases",
+      actual: `qty after CART_* inc/dec and INCREASE/DECREASE aliases=1`,
     };
   });
 

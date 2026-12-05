@@ -260,12 +260,19 @@ public class CartService implements ICartService {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ITEM_UPDATE_FAIL_MESSAGE);
 		}
 
+		String normalizedMethod = method.trim().toUpperCase(java.util.Locale.ROOT);
+		if ("INCREASE".equals(normalizedMethod) || "INCREASE_ITEM".equals(normalizedMethod)) {
+			normalizedMethod = MaithilConstants.CART_INCREASE_ITEM;
+		} else if ("DECREASE".equals(normalizedMethod) || "DECREASE_ITEM".equals(normalizedMethod)) {
+			normalizedMethod = MaithilConstants.CART_DECREASE_ITEM;
+		}
+
 		acquireUserCartLock(userId);
 
-		if (MaithilConstants.CART_INCREASE_ITEM.equals(method)) {
+		if (MaithilConstants.CART_INCREASE_ITEM.equals(normalizedMethod)) {
 			return increaseCartQuantity(request, userId);
 		}
-		if (MaithilConstants.CART_DECREASE_ITEM.equals(method)) {
+		if (MaithilConstants.CART_DECREASE_ITEM.equals(normalizedMethod)) {
 			return decreaseCartQuantity(request, userId);
 		}
 		throw new MaithilException(MaithilConstants.INVALID_REQUEST,

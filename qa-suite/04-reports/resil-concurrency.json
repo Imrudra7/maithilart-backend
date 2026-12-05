@@ -1,8 +1,8 @@
 {
   "suiteName": "Concurrency & Idempotency Race Suite",
   "category": "Resilience & Concurrency",
-  "startedAt": "2026-12-05T14:12:01.655Z",
-  "finishedAt": "2026-12-05T14:12:03.221Z",
+  "startedAt": "2026-12-05T14:45:13.976Z",
+  "finishedAt": "2026-12-05T14:45:15.593Z",
   "summary": {
     "total": 4,
     "pass": 4,
@@ -23,11 +23,11 @@
       "title": "Fire 5 parallel POST /cart/api (qty=1 each) and check total quantity accuracy",
       "status": "PASS",
       "httpStatus": 200,
-      "latencyMs": 326.52,
+      "latencyMs": 371.86,
       "reqBytes": 0,
       "resBytes": 0,
       "expected": "finalQty=6 with zero lost updates",
-      "actual": "finalQty=6, maxLatency=326.52ms",
+      "actual": "finalQty=6, maxLatency=371.86ms",
       "notes": ""
     },
     {
@@ -41,12 +41,12 @@
       "dataScale": "Small",
       "title": "Send 4 parallel POST /order/api with IDENTICAL Idempotency-Key; must produce exactly 1 orderId",
       "status": "PASS",
-      "httpStatus": "409,200,409,409",
-      "latencyMs": 128.49,
+      "httpStatus": "200,409,409,409",
+      "latencyMs": 134.2,
       "reqBytes": 0,
       "resBytes": 0,
       "expected": "1 unique orderId created (200 replay or 409 conflict on concurrent lock)",
-      "actual": "uniqueOrders=1, statuses=[409,200,409,409]",
+      "actual": "uniqueOrders=1, statuses=[200,409,409,409]",
       "notes": ""
     },
     {
@@ -61,7 +61,7 @@
       "title": "Send 4 parallel POST /order/api with DIFFERENT keys concurrently; check duplicate prevention",
       "status": "PASS",
       "httpStatus": "200,200,200,200",
-      "latencyMs": 297.87,
+      "latencyMs": 274.14,
       "reqBytes": 0,
       "resBytes": 0,
       "expected": "Exactly 1 unique orderId reused across all concurrent calls",
@@ -80,7 +80,7 @@
       "title": "Rapid sequential/parallel toggle stabilizes cleanly without 500",
       "status": "PASS",
       "httpStatus": "200,200",
-      "latencyMs": 70.39,
+      "latencyMs": 70.78,
       "reqBytes": 0,
       "resBytes": 0,
       "expected": "No 500 errors on concurrent toggle",
