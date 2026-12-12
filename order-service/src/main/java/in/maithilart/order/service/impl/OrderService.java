@@ -34,6 +34,7 @@ import in.maithilart.common.dto.MaithilResponse;
 import in.maithilart.common.exception.MaithilException;
 import in.maithilart.common.security.MaithilPrincipal;
 import in.maithilart.order.client.CartClient;
+import in.maithilart.order.client.CouponClient;
 import in.maithilart.order.client.InventoryClient;
 import in.maithilart.order.client.dto.CartItemResponse;
 import in.maithilart.order.client.dto.CartResponse;
@@ -103,6 +104,9 @@ public class OrderService implements IOrderService {
 
 	private final OrderCurrentUserProvider currentUserProvider;
 	private final Executor dbReadExecutor;
+
+	@Autowired(required = false)
+	private CouponClient couponClient;
 
 	public OrderService(OrderRepository orderRepository, OrderItemRepository orderItemRepository,
 			OrderAddressRepository orderAddressRepository, OrderAddressHistoryRepository orderAddressHistoryRepository,
@@ -179,6 +183,8 @@ public class OrderService implements IOrderService {
 		response.setPlatformFee(order.getPlatformFee());
 		response.setDeliveryPartnerFee(order.getDeliveryPartnerFee());
 		response.setToPay(order.getTotalAmount());
+		response.setCouponCode(order.getCouponCode());
+		response.setCouponDiscount(order.getCouponDiscount());
 		response.setCreatedAt(order.getCreatedAt());
 		response.setUpdatedAt(order.getUpdatedAt());
 
@@ -417,7 +423,30 @@ public class OrderService implements IOrderService {
 		order.setHandlingFee(cart.getHandlingFee());
 		order.setPlatformFee(cart.getPlatformFee());
 		order.setDeliveryPartnerFee(cart.getDeliveryPartnerFee());
-		order.setTotalAmount(cart.getToPay());
+
+		BigDecimal finalToPay = cart.getToPay();
+		if (request.getCouponCode() != null && !request.getCouponCode().isBlank() && couponClient != null) {
+			String normalizedCode = request.getCouponCode().trim().toUpperCase();
+			try {
+				MaithilResponse<Map<String, Object>> couponResp = couponClient.redeemCoupon(Map.of(
+						"code", normalizedCode,
+						"orderAmount", cart.getDiscountedItemTotalAmount() != null ? cart.getDiscountedItemTotalAmount() : cart.getToPay(),
+						"userId", userId,
+						"orderId", orderId.toString()
+				));
+				if (couponResp != null && couponResp.getData() != null && couponResp.getData().get("discountAmount") != null) {
+					BigDecimal couponDiscount = new BigDecimal(String.valueOf(couponResp.getData().get("discountAmount")));
+					if (couponDiscount.compareTo(BigDecimal.ZERO) > 0) {
+						order.setCouponCode(normalizedCode);
+						order.setCouponDiscount(couponDiscount);
+						finalToPay = finalToPay.subtract(couponDiscount).max(BigDecimal.ZERO);
+					}
+				}
+			} catch (FeignException ex) {
+				throw new MaithilException(MaithilConstants.INVALID_DATA, "Invalid or expired coupon: " + normalizedCode);
+			}
+		}
+		order.setTotalAmount(finalToPay);
 
 		orderRepository.save(order);
 

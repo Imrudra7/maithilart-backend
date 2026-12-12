@@ -40,6 +40,9 @@ public class Coupon {
     @Column(name = "max_usage")
     private Integer maxUsage;
 
+    @Column(name = "max_usage_per_user")
+    private Integer maxUsagePerUser;
+
     @Column(name = "usage_count", nullable = false)
     private int usageCount = 0;
 
@@ -73,6 +76,9 @@ public class Coupon {
 
     public Integer getMaxUsage() { return maxUsage; }
     public void setMaxUsage(Integer maxUsage) { this.maxUsage = maxUsage; }
+
+    public Integer getMaxUsagePerUser() { return maxUsagePerUser; }
+    public void setMaxUsagePerUser(Integer maxUsagePerUser) { this.maxUsagePerUser = maxUsagePerUser; }
 
     public int getUsageCount() { return usageCount; }
     public void setUsageCount(int usageCount) { this.usageCount = usageCount; }

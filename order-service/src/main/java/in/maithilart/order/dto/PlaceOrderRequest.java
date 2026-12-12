@@ -36,6 +36,8 @@ public class PlaceOrderRequest {
 
     private UUID pendingOrderId;
 
+    private String couponCode;
+
     public String getFullName() {
         return fullName;
     }
@@ -114,6 +116,14 @@ public class PlaceOrderRequest {
 
     public void setPendingOrderId(UUID pendingOrderId) {
         this.pendingOrderId = pendingOrderId;
+    }
+
+    public String getCouponCode() {
+        return couponCode;
+    }
+
+    public void setCouponCode(String couponCode) {
+        this.couponCode = couponCode;
     }
 
 }

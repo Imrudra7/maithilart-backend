@@ -31,6 +31,10 @@ public class OrderResponse {
 
     private BigDecimal toPay;
 
+    private String couponCode;
+
+    private BigDecimal couponDiscount;
+
     private Instant createdAt;
     
     private Instant updatedAt;
@@ -129,6 +133,22 @@ public class OrderResponse {
 
     public void setToPay(BigDecimal toPay) {
         this.toPay = toPay;
+    }
+
+    public String getCouponCode() {
+        return couponCode;
+    }
+
+    public void setCouponCode(String couponCode) {
+        this.couponCode = couponCode;
+    }
+
+    public BigDecimal getCouponDiscount() {
+        return couponDiscount;
+    }
+
+    public void setCouponDiscount(BigDecimal couponDiscount) {
+        this.couponDiscount = couponDiscount;
     }
 
     public Instant getCreatedAt() {

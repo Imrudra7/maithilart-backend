@@ -1,7 +1,9 @@
 package in.maithilart.cart.service;
 
 import in.maithilart.cart.entity.Coupon;
+import in.maithilart.cart.entity.CouponUsage;
 import in.maithilart.cart.repository.CouponRepository;
+import in.maithilart.cart.repository.CouponUsageRepository;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.exception.MaithilException;
 import org.springframework.stereotype.Service;
@@ -19,9 +21,11 @@ import java.util.UUID;
 public class CouponService {
 
     private final CouponRepository couponRepository;
+    private final CouponUsageRepository couponUsageRepository;
 
-    public CouponService(CouponRepository couponRepository) {
+    public CouponService(CouponRepository couponRepository, CouponUsageRepository couponUsageRepository) {
         this.couponRepository = couponRepository;
+        this.couponUsageRepository = couponUsageRepository;
     }
 
     @Transactional(readOnly = true)
@@ -45,6 +49,12 @@ public class CouponService {
         if (req.getDiscountValue() == null || req.getDiscountValue().compareTo(BigDecimal.ZERO) <= 0) {
             throw new MaithilException(MaithilConstants.INVALID_DATA, "discountValue must be greater than 0");
         }
+        if (req.getMaxUsage() != null && req.getMaxUsage() <= 0) {
+            throw new MaithilException(MaithilConstants.INVALID_DATA, "maxUsage must be greater than 0");
+        }
+        if (req.getMaxUsagePerUser() != null && req.getMaxUsagePerUser() <= 0) {
+            throw new MaithilException(MaithilConstants.INVALID_DATA, "maxUsagePerUser must be greater than 0");
+        }
 
         Coupon c = new Coupon();
         c.setCode(code);
@@ -53,6 +63,7 @@ public class CouponService {
         c.setMinOrderAmount(req.getMinOrderAmount() != null ? req.getMinOrderAmount() : BigDecimal.ZERO);
         c.setMaxDiscountAmount(req.getMaxDiscountAmount());
         c.setMaxUsage(req.getMaxUsage());
+        c.setMaxUsagePerUser(req.getMaxUsagePerUser());
         c.setExpiresAt(req.getExpiresAt());
         c.setActive(true);
         return couponRepository.save(c);
@@ -75,7 +86,31 @@ public class CouponService {
     }
 
     @Transactional(readOnly = true)
-    public Map<String, Object> validateCoupon(String rawCode, BigDecimal orderAmount) {
+    public Map<String, Object> validateCoupon(String rawCode, BigDecimal orderAmount, String userId) {
+        Coupon coupon = resolveAndCheckCoupon(rawCode, orderAmount, userId);
+        return buildDiscountResponse(coupon, orderAmount);
+    }
+
+    @Transactional
+    public Map<String, Object> redeemCoupon(String rawCode, BigDecimal orderAmount, String userId, String orderId) {
+        Coupon coupon = resolveAndCheckCoupon(rawCode, orderAmount, userId);
+        Map<String, Object> result = buildDiscountResponse(coupon, orderAmount);
+
+        if (orderId != null && !orderId.isBlank()
+                && !couponUsageRepository.existsByCouponIdAndOrderId(coupon.getId(), orderId)) {
+            CouponUsage usage = new CouponUsage();
+            usage.setCouponId(coupon.getId());
+            usage.setUserId(userId != null ? userId : "unknown");
+            usage.setOrderId(orderId);
+            couponUsageRepository.save(usage);
+
+            coupon.setUsageCount(coupon.getUsageCount() + 1);
+            couponRepository.save(coupon);
+        }
+        return result;
+    }
+
+    private Coupon resolveAndCheckCoupon(String rawCode, BigDecimal orderAmount, String userId) {
         if (rawCode == null || rawCode.isBlank()) {
             throw new MaithilException(MaithilConstants.INVALID_DATA, "Please enter a coupon code");
         }
@@ -92,11 +127,22 @@ public class CouponService {
         if (coupon.getMaxUsage() != null && coupon.getUsageCount() >= coupon.getMaxUsage()) {
             throw new MaithilException(MaithilConstants.INVALID_DATA, "This coupon usage limit has been reached");
         }
+        if (coupon.getMaxUsagePerUser() != null && userId != null && !userId.isBlank()) {
+            long userUses = couponUsageRepository.countByCouponIdAndUserId(coupon.getId(), userId);
+            if (userUses >= coupon.getMaxUsagePerUser()) {
+                throw new MaithilException(MaithilConstants.INVALID_DATA,
+                        "You have already used this coupon the maximum number of times (" + coupon.getMaxUsagePerUser() + ")");
+            }
+        }
         if (coupon.getMinOrderAmount() != null && amount.compareTo(coupon.getMinOrderAmount()) < 0) {
             throw new MaithilException(MaithilConstants.INVALID_DATA,
                     "Minimum order amount of ₹" + coupon.getMinOrderAmount().toPlainString() + " required");
         }
+        return coupon;
+    }
 
+    private Map<String, Object> buildDiscountResponse(Coupon coupon, BigDecimal orderAmount) {
+        BigDecimal amount = orderAmount != null ? orderAmount : BigDecimal.ZERO;
         BigDecimal discount;
         if ("PERCENT".equals(coupon.getDiscountType())) {
             discount = amount.multiply(coupon.getDiscountValue())

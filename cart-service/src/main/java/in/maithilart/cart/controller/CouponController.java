@@ -2,7 +2,9 @@ package in.maithilart.cart.controller;
 
 import in.maithilart.cart.entity.Coupon;
 import in.maithilart.cart.service.CouponService;
+import in.maithilart.common.context.provider.CurrentUserProvider;
 import in.maithilart.common.dto.MaithilResponse;
+import in.maithilart.common.security.MaithilPrincipal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -16,9 +18,11 @@ import java.util.UUID;
 public class CouponController {
 
     private final CouponService couponService;
+    private final CurrentUserProvider currentUserProvider;
 
-    public CouponController(CouponService couponService) {
+    public CouponController(CouponService couponService, CurrentUserProvider currentUserProvider) {
         this.couponService = couponService;
+        this.currentUserProvider = currentUserProvider;
     }
 
     @PostMapping("/cart/api/coupons/validate")
@@ -29,8 +33,29 @@ public class CouponController {
         BigDecimal amount = body.get("orderAmount") != null
                 ? new BigDecimal(String.valueOf(body.get("orderAmount")))
                 : BigDecimal.ZERO;
-        Map<String, Object> result = couponService.validateCoupon(code, amount);
+        String userId = null;
+        try {
+            MaithilPrincipal principal = currentUserProvider.getCurrentUser();
+            if (principal != null) {
+                userId = principal.getUserId();
+            }
+        } catch (Exception ignored) {
+        }
+        Map<String, Object> result = couponService.validateCoupon(code, amount, userId);
         return ResponseEntity.ok(MaithilResponse.success("COUPON_VALID", String.valueOf(result.get("message")), result));
+    }
+
+    @PostMapping("/cart/api/internal/coupons/redeem")
+    public ResponseEntity<MaithilResponse<Map<String, Object>>> redeemCouponInternal(
+            @RequestBody Map<String, Object> body) {
+        String code = body.get("code") != null ? String.valueOf(body.get("code")) : "";
+        BigDecimal amount = body.get("orderAmount") != null
+                ? new BigDecimal(String.valueOf(body.get("orderAmount")))
+                : BigDecimal.ZERO;
+        String userId = body.get("userId") != null ? String.valueOf(body.get("userId")) : null;
+        String orderId = body.get("orderId") != null ? String.valueOf(body.get("orderId")) : null;
+        Map<String, Object> result = couponService.redeemCoupon(code, amount, userId, orderId);
+        return ResponseEntity.ok(MaithilResponse.success("COUPON_REDEEMED", String.valueOf(result.get("message")), result));
     }
 
     @GetMapping("/cart/api/admin/coupons")
