@@ -430,8 +430,6 @@ public class NotificationAdminService {
 				.toList());
 		if (includeDetails) {
 			response.setDeliveries(deliveryRepository.findByNotificationId(notification.getNotificationId()).stream()
-					.toList());
-			response.setDeliveries(deliveryRepository.findByNotificationId(notification.getNotificationId()).stream()
 					.map(this::toDeliveryResponse)
 					.toList());
 		}
