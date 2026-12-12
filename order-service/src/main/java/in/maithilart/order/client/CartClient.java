@@ -12,7 +12,7 @@ import in.maithilart.order.client.dto.CartResponse;
 import in.maithilart.order.config.FeignConfig;
 
 @Component
-@FeignClient(name = "cart-service", url = "${cart.service.url}", configuration = FeignConfig.class)
+@FeignClient(name = "cart-service", url = "${cart.service.url}", configuration = FeignConfig.class, primary = false)
 public interface CartClient {
 
 	@GetMapping("/cart/api/internal/{userId}")

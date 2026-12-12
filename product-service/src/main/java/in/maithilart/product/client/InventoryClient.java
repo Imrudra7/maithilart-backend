@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Component
-@FeignClient(name = "inventory-service", url = "${inventory.service.url}", configuration = FeignConfig.class)
+@FeignClient(name = "inventory-service", url = "${inventory.service.url}", configuration = FeignConfig.class, primary = false)
 public interface InventoryClient {
 
 	@PostMapping("/inventory/api/internal/variants/stock/bulk")

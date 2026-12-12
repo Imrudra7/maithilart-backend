@@ -12,7 +12,7 @@ import in.maithilart.cart.config.FeignConfig;
 import java.util.List;
 import java.util.UUID;
 
-@FeignClient(name = "product-service", url = "${product.service.url}", configuration = FeignConfig.class)
+@FeignClient(name = "product-service", url = "${product.service.url}", configuration = FeignConfig.class, primary = false)
 public interface ProductClient {
 
 	@PostMapping("/product/api/internal/bulk")

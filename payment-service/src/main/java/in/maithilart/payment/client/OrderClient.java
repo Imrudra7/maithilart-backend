@@ -14,7 +14,7 @@ import in.maithilart.payment.client.dto.OrderResponse;
 import in.maithilart.payment.config.FeignConfig;
 
 @Component
-@FeignClient(name = "order-service", url = "${order.service.url}", configuration = FeignConfig.class)
+@FeignClient(name = "order-service", url = "${order.service.url}", configuration = FeignConfig.class, primary = false)
 public interface OrderClient {
 
 	@GetMapping("/order/api/internal/{orderId}")

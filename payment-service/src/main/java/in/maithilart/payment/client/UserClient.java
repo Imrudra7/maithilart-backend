@@ -13,7 +13,7 @@ import in.maithilart.payment.client.dto.UserProfileResponse;
 import in.maithilart.payment.config.FeignConfig;
 
 @Component
-@FeignClient(name = "user-service", url = "${user.service.url}", configuration = FeignConfig.class)
+@FeignClient(name = "user-service", url = "${user.service.url}", configuration = FeignConfig.class, primary = false)
 public interface UserClient {
 
 	@GetMapping("/user/api/profile/internal/{id}")
