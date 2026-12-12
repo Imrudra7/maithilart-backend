@@ -183,8 +183,9 @@ public class NotificationPayloadEnricher {
     }
 
     private void enrichAdminOpsRecipient(Map<String, Object> ctx, DeliveryRecord delivery) {
-        if (renderEngine.resolveRecipientEmail(ctx) == null && !adminEmail.isBlank()) {
+        if (!adminEmail.isBlank()) {
             ctx.put("email", adminEmail);
+            ctx.put("recipientEmail", adminEmail);
         }
         if (renderEngine.resolveRecipientPhone(ctx) == null && !adminPhone.isBlank()) {
             ctx.put("phoneNumber", adminPhone);
