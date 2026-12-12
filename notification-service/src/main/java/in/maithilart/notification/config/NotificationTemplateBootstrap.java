@@ -57,6 +57,7 @@ public class NotificationTemplateBootstrap {
 
         seedUserCreated();
         seedUserProfileUpdated();
+        seedPasswordResetRequested();
         seedNewsletterSubscribed();
         seedCartAbandoned();
         deactivateTemplates(MaithilConstants.ORDER_CREATED_EVENT);
@@ -115,6 +116,28 @@ public class NotificationTemplateBootstrap {
                 "Welcome to MaithilHaat, {{firstName|Collector}}",
                 "Your collector account is ready. Discover handpicked Madhubani paintings & Bihar craft.",
                 "{{shopUrl}}"
+        );
+    }
+
+    private void seedPasswordResetRequested() {
+        String key = MaithilConstants.PASSWORD_RESET_REQUESTED;
+        ensureEmail(
+                key,
+                "Reset Your MaithilHaat Password",
+                brandEmail(
+                        "ACCOUNT SECURITY",
+                        "Reset your password, {{firstName|Collector}}",
+                        "We received a request to reset the password for your MaithilHaat account ({{email}}). Click the button below to choose a new password. This link is valid for {{expiresInMinutes|30}} minutes and can only be used once.",
+                        detailBox(
+                                "Account Email", "{{email}}",
+                                "Link Validity", "{{expiresInMinutes|30}} minutes",
+                                "Security Note", "If you did not request this, you can safely ignore this email."
+                        ),
+                        "",
+                        "Reset Password",
+                        "{{resetUrl}}"
+                ),
+                "Reset your MaithilHaat password using this link (valid for {{expiresInMinutes|30}} minutes): {{resetUrl}} . If you did not request this, please ignore this email."
         );
     }
 

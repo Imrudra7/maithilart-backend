@@ -1,12 +1,18 @@
 package in.maithilart.auth.controller;
 
+import in.maithilart.auth.dto.ForgotPasswordRequest;
+import in.maithilart.auth.dto.GoogleOAuthRequest;
 import in.maithilart.auth.dto.LoginRequest;
 import in.maithilart.auth.dto.LoginResponse;
 import in.maithilart.auth.dto.RegisterRequest;
 import in.maithilart.auth.dto.RegisterResponse;
+import in.maithilart.auth.dto.ResetPasswordRequest;
 import in.maithilart.auth.entity.User;
+import in.maithilart.auth.exception.PasswordResetRateLimitException;
 import in.maithilart.auth.service.IAuthService;
 import in.maithilart.auth.service.IUserService;
+import in.maithilart.auth.service.OAuthService;
+import in.maithilart.auth.service.PasswordResetService;
 import in.maithilart.common.annotation.Audit;
 
 import in.maithilart.common.annotation.PublishMaithilEvent;
@@ -39,11 +45,17 @@ public class AuthController {
 	private final IAuthService authService;
 	private final IUserService userService;
 	private final AuthCookieProperties authCookieProperties;
+	private final PasswordResetService passwordResetService;
+	private final OAuthService oauthService;
 
-	public AuthController(IAuthService authService, IUserService userService, AuthCookieProperties authCookieProperties) {
+	public AuthController(IAuthService authService, IUserService userService,
+			AuthCookieProperties authCookieProperties, PasswordResetService passwordResetService,
+			OAuthService oauthService) {
 		this.authService = authService;
 		this.userService = userService;
 		this.authCookieProperties = authCookieProperties;
+		this.passwordResetService = passwordResetService;
+		this.oauthService = oauthService;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.USER_CREATED, entityType = "USER", entityIdField = "userId")
@@ -106,6 +118,69 @@ public class AuthController {
 		response.put("roles", user.getRoles().stream().map(Enum::name).collect(Collectors.toSet()));
 
 		return ResponseEntity.ok(response);
+	}
+
+	@PostMapping("/forgot-password")
+	public ResponseEntity<Map<String, Object>> forgotPassword(
+			@Valid @RequestBody ForgotPasswordRequest request,
+			HttpServletRequest httpRequest) {
+		String forwardedFor = httpRequest.getHeader("X-Forwarded-For");
+		String clientIp = (forwardedFor != null && !forwardedFor.isBlank())
+				? forwardedFor.split(",")[0].trim()
+				: httpRequest.getRemoteAddr();
+		try {
+			passwordResetService.requestPasswordReset(request.getEmail(), clientIp);
+		} catch (PasswordResetRateLimitException ex) {
+			return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+					"status", "error",
+					"code", "RATE_LIMIT_EXCEEDED",
+					"message", ex.getMessage()
+			));
+		}
+		return ResponseEntity.ok(Map.of(
+				"status", "success",
+				"message", "If an account exists for this email, a password reset link has been sent."
+		));
+	}
+
+	@GetMapping("/reset-password/validate")
+	public ResponseEntity<Map<String, Object>> validateResetToken(@RequestParam("token") String token) {
+		boolean valid = passwordResetService.isTokenValid(token);
+		return ResponseEntity.ok(Map.of("valid", valid));
+	}
+
+	@PostMapping("/reset-password")
+	public ResponseEntity<Map<String, Object>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+		passwordResetService.resetPassword(request.getToken(), request.getNewPassword(), request.isLogoutAllDevices());
+		return ResponseEntity.ok(Map.of(
+				"status", "success",
+				"message", "Password has been reset successfully. Please sign in with your new password."
+		));
+	}
+
+	@PostMapping("/oauth/google")
+	public ResponseEntity<?> googleOAuthLogin(@Valid @RequestBody GoogleOAuthRequest request) {
+		OAuthService.OAuthLoginResult result = oauthService.authenticateWithGoogle(request.getCredential());
+		LoginResponse response = result.loginResponse();
+		Set<String> roles = response.getRoles();
+
+		ResponseCookie accessCookie = authCookieProperties.accessToken(response.getAccessToken());
+		ResponseCookie refreshCookie = authCookieProperties.refreshToken(response.getRefreshToken());
+
+		String message = result.linkedExistingAccount()
+				? "Google account linked to your existing MaithilHaat account. Signed in!"
+				: (result.newUser() ? "Welcome to MaithilHaat! Account created with Google." : "Signed in with Google");
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.SET_COOKIE, accessCookie.toString())
+				.header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
+				.body(Map.of(
+						"status", "success",
+						"roles", roles,
+						"message", message,
+						"linkedExistingAccount", result.linkedExistingAccount(),
+						"newUser", result.newUser()
+				));
 	}
 
 }

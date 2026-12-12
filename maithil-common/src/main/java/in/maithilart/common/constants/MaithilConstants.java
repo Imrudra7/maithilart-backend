@@ -20,6 +20,8 @@ public final class MaithilConstants {
 	public static final String PAYMENT_FAILED = "PAYMENT_FAILED";
 
 	public static final String USER_REGISTERED = "USER_REGISTERED";
+	public static final String PASSWORD_RESET_REQUESTED = "PASSWORD_RESET_REQUESTED";
+	public static final String PRODUCT_REVIEW_SUBMITTED = "PRODUCT_REVIEW_SUBMITTED";
 
 	// Statuses
 	public static final String PENDING_STATUS = "PENDING";

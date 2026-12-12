@@ -41,8 +41,8 @@ public class GatewayVerificationFilter extends OncePerRequestFilter {
         
         String path = request.getRequestURI();
 
-        // 1. Auth Open Endpoints ko skip karo (Login/Register/Public)
-        if (path.startsWith("/auth/login")|| path.startsWith("/auth/admin/login") || path.startsWith("/auth/refresh") || path.startsWith("/auth/admin/refresh") || path.startsWith("/auth/register") || path.startsWith("/public/")) {
+        // 1. Auth Open Endpoints ko skip karo (Login/Register/Forgot-Reset/OAuth/Public)
+        if (path.startsWith("/auth/login") || path.startsWith("/auth/admin/login") || path.startsWith("/auth/refresh") || path.startsWith("/auth/admin/refresh") || path.startsWith("/auth/register") || path.startsWith("/auth/forgot-password") || path.startsWith("/auth/reset-password") || path.startsWith("/auth/oauth/") || path.startsWith("/public/")) {
             try {
 				filterChain.doFilter(request, response);
 			} catch (java.io.IOException | ServletException e) {

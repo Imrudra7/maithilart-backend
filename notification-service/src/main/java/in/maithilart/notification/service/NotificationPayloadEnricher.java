@@ -121,6 +121,13 @@ public class NotificationPayloadEnricher {
         ctx.put("shopUrl", frontendUrl + "/shop");
         ctx.put("supportEmail", "support@maithilart.in");
 
+        String resetToken = firstString(ctx, List.of("resetToken"));
+        if (resetToken != null && !resetToken.isBlank()) {
+            ctx.put("resetUrl", frontendUrl + "/reset-password?token="
+                    + java.net.URLEncoder.encode(resetToken, java.nio.charset.StandardCharsets.UTF_8));
+            ctx.putIfAbsent("expiresInMinutes", 30);
+        }
+
         String orderIdStr = firstString(ctx, List.of("orderId"));
         if (orderIdStr == null && "ORDER".equalsIgnoreCase(delivery.getEntityType()) && delivery.getEntityId() != null) {
             orderIdStr = delivery.getEntityId().toString();
