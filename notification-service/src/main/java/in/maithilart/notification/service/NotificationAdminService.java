@@ -10,6 +10,7 @@ import java.util.concurrent.Executor;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -58,6 +59,12 @@ public class NotificationAdminService {
 
 	private static final Set<String> DELIVERY_RETRYABLE_STATUSES = Set.of("PENDING", "FAILED", "DEAD_LETTER",
 			"IN_PROGRESS");
+
+	@Value("${brevo.sender.email:notifications@maithilart.in}")
+	private String defaultSenderEmail;
+
+	@Value("${brevo.sender.name:Maithil Art}")
+	private String defaultSenderName;
 
 	private final NotificationRepository notificationRepository;
 	private final NotificationDeliveryRepository deliveryRepository;
@@ -387,6 +394,8 @@ public class NotificationAdminService {
 		if (MaithilConstants.EMAIL.equals(channel)) {
 			emailNotificationRepository.findById(notification.getNotificationId()).ifPresent(email -> {
 				response.setSubject(email.getSubject());
+		response.setSenderEmail(defaultSenderEmail);
+		response.setSenderName(defaultSenderName);
 				if (includeDetails) {
 					response.setHtmlBody(email.getHtmlBody());
 					response.setTextBody(email.getTextBody());

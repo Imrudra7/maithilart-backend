@@ -18,6 +18,8 @@ public class NotificationAdminResponse {
 	private String subject;
 	private String htmlBody;
 	private String textBody;
+	private String senderEmail;
+	private String senderName;
 	private List<NotificationRecipientResponse> recipients;
 	private List<NotificationDeliveryAdminResponse> deliveries;
 
@@ -115,6 +117,22 @@ public class NotificationAdminResponse {
 
 	public void setTextBody(String textBody) {
 		this.textBody = textBody;
+	}
+
+	public String getSenderEmail() {
+		return senderEmail;
+	}
+
+	public void setSenderEmail(String senderEmail) {
+		this.senderEmail = senderEmail;
+	}
+
+	public String getSenderName() {
+		return senderName;
+	}
+
+	public void setSenderName(String senderName) {
+		this.senderName = senderName;
 	}
 
 	public List<NotificationRecipientResponse> getRecipients() {
