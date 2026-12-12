@@ -193,9 +193,6 @@ public class NotificationDelivery {
         this.clickCount = clickCount;
     }
 
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
     
     public String getProviderSuccessMessageId() {
 		return providerSuccessMessageId;

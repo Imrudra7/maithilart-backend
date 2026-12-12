@@ -107,9 +107,7 @@ public class NotificationDeliveryAdminResponse {
 		return createdAt;
 	}
 
-	public void setCreatedAt(Instant createdAt) {
-		this.createdAt = createdAt;
-	}
+	
 
 	public String getLastWebhookEvent() {
 		return lastWebhookEvent;

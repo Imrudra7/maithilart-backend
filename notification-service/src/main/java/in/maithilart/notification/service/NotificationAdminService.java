@@ -425,9 +425,11 @@ public class NotificationAdminService {
 			});
 		}
 
+		response.setRecipients(recipientRepository.findByNotificationId(notification.getNotificationId()).stream()
+				.map(this::toRecipientResponse)
+				.toList());
 		if (includeDetails) {
-			response.setRecipients(recipientRepository.findByNotificationId(notification.getNotificationId()).stream()
-					.map(this::toRecipientResponse)
+			response.setDeliveries(deliveryRepository.findByNotificationId(notification.getNotificationId()).stream()
 					.toList());
 			response.setDeliveries(deliveryRepository.findByNotificationId(notification.getNotificationId()).stream()
 					.map(this::toDeliveryResponse)
