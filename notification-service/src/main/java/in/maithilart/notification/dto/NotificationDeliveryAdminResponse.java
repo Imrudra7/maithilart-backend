@@ -16,6 +16,12 @@ public class NotificationDeliveryAdminResponse {
 	private Instant processedAt;
 	private String errorMessage;
 	private Instant createdAt;
+	private String lastWebhookEvent;
+	private Instant deliveredAt;
+	private Instant openedAt;
+	private Integer openCount;
+	private Instant clickedAt;
+	private Integer clickCount;
 
 	public UUID getDeliveryId() {
 		return deliveryId;
@@ -99,6 +105,58 @@ public class NotificationDeliveryAdminResponse {
 
 	public Instant getCreatedAt() {
 		return createdAt;
+	}
+
+	public void setCreatedAt(Instant createdAt) {
+		this.createdAt = createdAt;
+	}
+
+	public String getLastWebhookEvent() {
+		return lastWebhookEvent;
+	}
+
+	public void setLastWebhookEvent(String lastWebhookEvent) {
+		this.lastWebhookEvent = lastWebhookEvent;
+	}
+
+	public Instant getDeliveredAt() {
+		return deliveredAt;
+	}
+
+	public void setDeliveredAt(Instant deliveredAt) {
+		this.deliveredAt = deliveredAt;
+	}
+
+	public Instant getOpenedAt() {
+		return openedAt;
+	}
+
+	public void setOpenedAt(Instant openedAt) {
+		this.openedAt = openedAt;
+	}
+
+	public Integer getOpenCount() {
+		return openCount;
+	}
+
+	public void setOpenCount(Integer openCount) {
+		this.openCount = openCount;
+	}
+
+	public Instant getClickedAt() {
+		return clickedAt;
+	}
+
+	public void setClickedAt(Instant clickedAt) {
+		this.clickedAt = clickedAt;
+	}
+
+	public Integer getClickCount() {
+		return clickCount;
+	}
+
+	public void setClickCount(Integer clickCount) {
+		this.clickCount = clickCount;
 	}
 
 	public void setCreatedAt(Instant createdAt) {

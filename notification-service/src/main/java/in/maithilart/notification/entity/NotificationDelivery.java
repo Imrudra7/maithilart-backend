@@ -47,6 +47,24 @@ public class NotificationDelivery {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "last_webhook_event", length = 40)
+    private String lastWebhookEvent;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Column(name = "opened_at")
+    private Instant openedAt;
+
+    @Column(name = "open_count")
+    private Integer openCount = 0;
+
+    @Column(name = "clicked_at")
+    private Instant clickedAt;
+
+    @Column(name = "click_count")
+    private Integer clickCount = 0;
+
     public UUID getDeliveryId() {
         return deliveryId;
     }
@@ -121,6 +139,58 @@ public class NotificationDelivery {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public String getLastWebhookEvent() {
+        return lastWebhookEvent;
+    }
+
+    public void setLastWebhookEvent(String lastWebhookEvent) {
+        this.lastWebhookEvent = lastWebhookEvent;
+    }
+
+    public Instant getDeliveredAt() {
+        return deliveredAt;
+    }
+
+    public void setDeliveredAt(Instant deliveredAt) {
+        this.deliveredAt = deliveredAt;
+    }
+
+    public Instant getOpenedAt() {
+        return openedAt;
+    }
+
+    public void setOpenedAt(Instant openedAt) {
+        this.openedAt = openedAt;
+    }
+
+    public Integer getOpenCount() {
+        return openCount;
+    }
+
+    public void setOpenCount(Integer openCount) {
+        this.openCount = openCount;
+    }
+
+    public Instant getClickedAt() {
+        return clickedAt;
+    }
+
+    public void setClickedAt(Instant clickedAt) {
+        this.clickedAt = clickedAt;
+    }
+
+    public Integer getClickCount() {
+        return clickCount;
+    }
+
+    public void setClickCount(Integer clickCount) {
+        this.clickCount = clickCount;
     }
 
     public void setCreatedAt(Instant createdAt) {

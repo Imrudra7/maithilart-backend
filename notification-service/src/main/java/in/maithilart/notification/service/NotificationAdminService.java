@@ -441,6 +441,12 @@ public class NotificationAdminService {
 		response.setProcessedAt(delivery.getProcessedAt());
 		response.setErrorMessage(delivery.getErrorMessage());
 		response.setCreatedAt(delivery.getCreatedAt());
+		response.setLastWebhookEvent(delivery.getLastWebhookEvent());
+		response.setDeliveredAt(delivery.getDeliveredAt());
+		response.setOpenedAt(delivery.getOpenedAt());
+		response.setOpenCount(delivery.getOpenCount());
+		response.setClickedAt(delivery.getClickedAt());
+		response.setClickCount(delivery.getClickCount());
 		return response;
 	}
 

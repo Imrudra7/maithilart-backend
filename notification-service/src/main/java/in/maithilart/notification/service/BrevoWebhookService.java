@@ -77,12 +77,39 @@ public class BrevoWebhookService {
 			delivery.setStatus(MaithilConstants.SUCCESS);
 			delivery.setErrorMessage(null);
 			delivery.setProcessedAt(now);
+			delivery.setLastWebhookEvent(normalizedEvent.toUpperCase());
+			if ("delivered".equals(normalizedEvent) && delivery.getDeliveredAt() == null) {
+				delivery.setDeliveredAt(now);
+			} else if ("opened".equals(normalizedEvent) || "unique_opened".equals(normalizedEvent)
+					|| "first_opening".equals(normalizedEvent)) {
+				if (delivery.getDeliveredAt() == null) {
+					delivery.setDeliveredAt(now);
+				}
+				if (delivery.getOpenedAt() == null) {
+					delivery.setOpenedAt(now);
+				}
+				delivery.setOpenCount((delivery.getOpenCount() != null ? delivery.getOpenCount() : 0) + 1);
+			} else if ("click".equals(normalizedEvent)) {
+				if (delivery.getDeliveredAt() == null) {
+					delivery.setDeliveredAt(now);
+				}
+				if (delivery.getOpenedAt() == null) {
+					delivery.setOpenedAt(now);
+				}
+				if (delivery.getClickedAt() == null) {
+					delivery.setClickedAt(now);
+				}
+				delivery.setClickCount((delivery.getClickCount() != null ? delivery.getClickCount() : 0) + 1);
+			}
 			notification.setNotificationStatus(MaithilConstants.PROCESSED_STATUS);
-			notification.setSentAt(now);
+			if (notification.getSentAt() == null) {
+				notification.setSentAt(now);
+			}
 		} else if (isFailureEvent(normalizedEvent)) {
 			delivery.setStatus(MaithilConstants.FAILED_STATUS);
 			delivery.setErrorMessage(buildErrorMessage(event, payload));
 			delivery.setProcessedAt(now);
+			delivery.setLastWebhookEvent(normalizedEvent.toUpperCase());
 			notification.setNotificationStatus(MaithilConstants.FAILED_STATUS);
 		} else {
 			return response(event, messageId, email, IGNORED, delivery, notification);
