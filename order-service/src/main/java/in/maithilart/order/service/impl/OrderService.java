@@ -52,6 +52,7 @@ import in.maithilart.order.repository.OrderAddressRepository;
 import in.maithilart.order.repository.OrderItemRepository;
 import in.maithilart.order.repository.OrderRepository;
 import in.maithilart.order.service.IOrderService;
+import in.maithilart.order.stage.OrderStageRegistry;
 import in.maithilart.order.util.OrderCurrentUserProvider;
 import in.maithilart.order.util.OrderEventBridge;
 import in.maithilart.order.util.OrderEventMetadataProvider;
@@ -818,30 +819,27 @@ public class OrderService implements IOrderService {
 		Order order = orderRepository.findLockedById(orderId).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
 
-		if (status == null || status.isBlank()) {
+		if (status == null || status.isBlank() || !OrderStageRegistry.isValidStatus(status)) {
 			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.INVALID_ORDER_STATUS_MESSAGE);
 		}
+		String canonicalStatus = OrderStageRegistry.normalize(status);
 
-		if (!VALID_ORDER_STATUS.contains(status)) {
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.INVALID_ORDER_STATUS_MESSAGE);
-		}
-
-		boolean statusChanged = !Objects.equals(order.getStatus(), status);
+		boolean statusChanged = !Objects.equals(order.getStatus(), canonicalStatus);
 		if (statusChanged) {
-			if (MaithilConstants.ORDER_DELIVERED.equals(order.getStatus())) {
+			if (MaithilConstants.ORDER_DELIVERED.equals(OrderStageRegistry.normalize(order.getStatus()))) {
 				throw new MaithilException(MaithilConstants.FAILED_STATUS,
-						"Delivered orders cannot transition to " + status);
+						"Delivered orders cannot transition to " + canonicalStatus);
 			}
-			if (MaithilConstants.ORDER_CANCELLED.equals(order.getStatus())
-					&& !MaithilConstants.ORDER_PAYMENT_FAILED.equals(status)) {
+			if (MaithilConstants.ORDER_CANCELLED.equals(OrderStageRegistry.normalize(order.getStatus()))
+					&& !MaithilConstants.ORDER_PAYMENT_FAILED.equals(canonicalStatus)) {
 				throw new MaithilException(MaithilConstants.FAILED_STATUS,
-						"Cancelled orders cannot reopen to " + status);
+						"Cancelled orders cannot reopen to " + canonicalStatus);
 			}
-			Integer currentRank = ORDER_FLOW_RANK.get(order.getStatus());
-			Integer nextRank = ORDER_FLOW_RANK.get(status);
+			Integer currentRank = OrderStageRegistry.getRank(order.getStatus());
+			Integer nextRank = OrderStageRegistry.getRank(canonicalStatus);
 			if (currentRank != null && nextRank != null && nextRank < currentRank) {
 				throw new MaithilException(MaithilConstants.FAILED_STATUS,
-						"Order cannot move backward from " + order.getStatus() + " to " + status);
+						"Order cannot move backward from " + order.getStatus() + " to " + canonicalStatus);
 			}
 		}
 
@@ -852,7 +850,7 @@ public class OrderService implements IOrderService {
 			return getOrder(orderId, order.getUserId().toString());
 		}
 
-		order.setStatus(status);
+		order.setStatus(canonicalStatus);
 		if (paymentChanged) {
 			order.setPaymentStatus(paymentStatus);
 		}
@@ -860,7 +858,7 @@ public class OrderService implements IOrderService {
 		Order saved = orderRepository.save(order);
 		OrderResponse updatedResponse = getOrder(orderId, saved.getUserId().toString());
 
-		if (statusChanged && MaithilConstants.ORDER_CANCELLED.equals(status)) {
+		if (statusChanged && MaithilConstants.ORDER_CANCELLED.equals(canonicalStatus)) {
 			releaseOrderInventorySafely(orderId, updatedResponse.getItems());
 		}
 

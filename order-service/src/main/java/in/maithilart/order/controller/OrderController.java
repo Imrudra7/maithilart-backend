@@ -23,6 +23,7 @@ import in.maithilart.common.security.MaithilPrincipal;
 import in.maithilart.order.dto.OrderResponse;
 import in.maithilart.order.dto.PlaceOrderRequest;
 import in.maithilart.order.service.IOrderService;
+import in.maithilart.order.stage.OrderStageRegistry;
 import jakarta.validation.Valid;
 
 @RestController
@@ -35,6 +36,12 @@ public class OrderController {
 	public OrderController(IOrderService orderService, CurrentUserProvider currentUserProvider) {
 		this.orderService = orderService;
 		this.currentUserProvider = currentUserProvider;
+	}
+
+	@GetMapping("/public/stages")
+	public ResponseEntity<MaithilResponse<java.util.Map<String, Object>>> getOrderStages() {
+		return ResponseEntity.ok(MaithilResponse.success("ORDER_STAGES_FETCHED",
+				"Canonical order stages fetched", OrderStageRegistry.toMetadataPayload()));
 	}
 
 	/**

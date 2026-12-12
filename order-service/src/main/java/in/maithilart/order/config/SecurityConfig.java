@@ -50,11 +50,11 @@ public class SecurityConfig {
             .addFilterAfter(gatewayVerificationFilter, InternalSecurityFilter.class)
             // ✅ Authorization rules
             .authorizeHttpRequests(auth -> auth   
-            		 .requestMatchers("/actuator/**").permitAll()
+            		.requestMatchers("/actuator/**").permitAll()
             		.requestMatchers("/order/api/internal/**").permitAll()
-            		 .requestMatchers("/order/api/admin/**").hasRole("ADMIN")
-            		 .requestMatchers("/order/api/**").hasRole("USER")
-            		 .requestMatchers("/order/api/public/**").permitAll() // gateway filter handles security
+            		.requestMatchers("/order/api/public/**").permitAll() // gateway filter handles security
+            		.requestMatchers("/order/api/admin/**").hasRole("ADMIN")
+            		.requestMatchers("/order/api/**").hasRole("USER")
                      .anyRequest().denyAll()   // 🔐 VERY IMPORTANT
             );
         return http.build();
