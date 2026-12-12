@@ -135,11 +135,21 @@ public class DACProductDomain {
 		Product product = productRepository.findById(id).orElseThrow(
 				() -> new MaithilException(MaithilConstants.DATA_NOT_FOUND, "Product nahi mila update karne ke liye!"));
 
-		product.setName(request.getName());
-		product.setDescription(request.getDescription());
-		product.setCategoryId(request.getCategoryId());
-		product.setMerchantId(request.getMerchantId());
-		product.setAttributes(request.getAttributes());
+		if (request.getName() != null && !request.getName().isBlank()) {
+			product.setName(request.getName());
+		}
+		if (request.getDescription() != null) {
+			product.setDescription(request.getDescription());
+		}
+		if (request.getCategoryId() != null) {
+			product.setCategoryId(request.getCategoryId());
+		}
+		if (request.getMerchantId() != null) {
+			product.setMerchantId(request.getMerchantId());
+		}
+		if (request.getAttributes() != null) {
+			product.setAttributes(request.getAttributes());
+		}
 		if (request.getImageUrls() != null && !request.getImageUrls().isEmpty()) {
 			product.setImageUrls(new ArrayList<>(request.getImageUrls()));
 			product.setImageUrl(request.getImageUrls().get(0));
