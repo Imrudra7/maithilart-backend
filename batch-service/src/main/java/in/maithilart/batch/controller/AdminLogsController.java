@@ -109,6 +109,7 @@ public class AdminLogsController {
                 item.put("sizeBytes", size);
                 item.put("lastModified", Files.getLastModifiedTime(p).toInstant().toString());
                 item.put("type", type);
+                item.put("service", inferServiceName(name, type));
                 files.add(item);
             }
         }
@@ -120,11 +121,32 @@ public class AdminLogsController {
         return ResponseEntity.ok(ApiResponse.ok(payload, "Log files listed"));
     }
 
+    private String inferServiceName(String fileName, String type) {
+        if ("ARCHIVE".equals(type)) return "archives";
+        String lower = fileName.toLowerCase(Locale.ROOT)
+                .replaceAll("\\.(log|txt|gz|zip)$", "")
+                .replaceAll("-\\d{4}-\\d{2}-\\d{2}.*$", "");
+        if (lower.contains("gateway")) return "api-gateway";
+        if (lower.contains("auth")) return "auth-service";
+        if (lower.contains("product")) return "product-service";
+        if (lower.contains("inventory")) return "inventory-service";
+        if (lower.contains("cart")) return "cart-service";
+        if (lower.contains("order")) return "order-service";
+        if (lower.contains("payment")) return "payment-service";
+        if (lower.contains("user")) return "user-service";
+        if (lower.contains("notification")) return "notification-service";
+        if (lower.contains("batch")) return "batch-service";
+        if (lower.contains("event")) return "eventbus";
+        return lower.isBlank() ? "other" : lower;
+    }
+
     @GetMapping("/tail")
-    @Operation(summary = "Tail last N lines of a log file with optional level and search filters")
+    @Operation(summary = "Read paginated or full log file with optional level and search filters")
     public ResponseEntity<ApiResponse<Map<String, Object>>> tailLog(
             @RequestParam String file,
             @RequestParam(defaultValue = "200") int lines,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "false") boolean full,
             @RequestParam(defaultValue = "ALL") String level,
             @RequestParam(required = false) String search) throws IOException {
 
@@ -133,11 +155,12 @@ public class AdminLogsController {
             throw new IllegalArgumentException("Log file not found: " + file);
         }
 
-        int safeLines = Math.min(Math.max(lines, 10), 2000);
-        // Read up to last 512 KB for fast tailing even on huge files
+        int pageSize = Math.min(Math.max(lines, 25), 2000);
         long fileSize = Files.size(target);
-        long maxReadBytes = 512L * 1024L;
+        // Tail mode reads up to last 512 KB; Full mode reads up to 4 MB safely
+        long maxReadBytes = full ? (4L * 1024L * 1024L) : (512L * 1024L);
         long startPos = Math.max(0L, fileSize - maxReadBytes);
+        boolean truncatedBySize = startPos > 0;
 
         byte[] buffer;
         try (RandomAccessFile raf = new RandomAccessFile(target.toFile(), "r")) {
@@ -148,7 +171,7 @@ public class AdminLogsController {
         }
 
         String content = new String(buffer, StandardCharsets.UTF_8);
-        String[] allLines = content.split("\\r?\\n");
+        String[] allLines = content.isEmpty() ? new String[0] : content.split("\\r?\\n");
         String normLevel = level != null ? level.trim().toUpperCase(Locale.ROOT) : "ALL";
         String normSearch = search != null ? search.trim().toLowerCase(Locale.ROOT) : "";
 
@@ -163,16 +186,27 @@ public class AdminLogsController {
             filtered.add(line);
         }
 
-        int from = Math.max(0, filtered.size() - safeLines);
-        List<String> tail = filtered.subList(from, filtered.size());
+        int totalMatched = filtered.size();
+        int totalPages = Math.max(1, (int) Math.ceil((double) totalMatched / pageSize));
+        // Page 1 = latest lines (end of file) so admins see newest logs first, or paginate backward
+        int safePage = Math.min(Math.max(page, 1), totalPages);
+        int toIndex = Math.max(0, totalMatched - (safePage - 1) * pageSize);
+        int fromIndex = Math.max(0, toIndex - pageSize);
+        List<String> pageLines = filtered.subList(fromIndex, toIndex);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("file", file);
         payload.put("sizeBytes", fileSize);
-        payload.put("matchedLines", filtered.size());
-        payload.put("returnedLines", tail.size());
-        payload.put("lines", tail);
-        return ResponseEntity.ok(ApiResponse.ok(payload, "Log tail fetched"));
+        payload.put("matchedLines", totalMatched);
+        payload.put("returnedLines", pageLines.size());
+        payload.put("page", safePage);
+        payload.put("pageSize", pageSize);
+        payload.put("totalPages", totalPages);
+        payload.put("startLineNumber", fromIndex + 1);
+        payload.put("full", full);
+        payload.put("truncatedBySize", truncatedBySize);
+        payload.put("lines", pageLines);
+        return ResponseEntity.ok(ApiResponse.ok(payload, "Log lines fetched"));
     }
 
     @GetMapping("/download")
