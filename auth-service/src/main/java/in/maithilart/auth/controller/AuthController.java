@@ -183,4 +183,24 @@ public class AuthController {
 				));
 	}
 
+	@PostMapping("/admin/oauth/google")
+	public ResponseEntity<?> adminGoogleOAuthLogin(@Valid @RequestBody GoogleOAuthRequest request) {
+		OAuthService.OAuthLoginResult result = oauthService.authenticateAdminWithGoogle(request.getCredential());
+		LoginResponse response = result.loginResponse();
+		Set<String> roles = response.getRoles();
+
+		ResponseCookie accessCookie = authCookieProperties.accessToken(response.getAccessToken());
+		ResponseCookie refreshCookie = authCookieProperties.refreshToken(response.getRefreshToken());
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.SET_COOKIE, accessCookie.toString())
+				.header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
+				.body(Map.of(
+						"status", "success",
+						"roles", roles,
+						"message", "Signed in to HaatManager with Google",
+						"linkedExistingAccount", result.linkedExistingAccount()
+				));
+	}
+
 }

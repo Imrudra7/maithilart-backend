@@ -160,6 +160,82 @@ public class OAuthService {
         );
     }
 
+    /**
+     * Strictly for HaatManager Admin Portal:
+     * Never auto-registers new accounts; only links/logs in existing ADMIN users.
+     */
+    @Transactional
+    public OAuthLoginResult authenticateAdminWithGoogle(String idToken) {
+        if (googleClientId == null || googleClientId.isBlank()) {
+            throw new MaithilException("OAUTH_NOT_CONFIGURED",
+                    "Google Sign-In is not configured on the server yet (missing GOOGLE_CLIENT_ID).");
+        }
+        if (idToken == null || idToken.isBlank()) {
+            throw new MaithilException(MaithilConstants.INVALID_DATA, "Google credential token is required");
+        }
+
+        GoogleTokenClaims claims = verifyGoogleIdToken(idToken.trim());
+        Instant now = Instant.now();
+        boolean linkedExisting = false;
+
+        User user;
+        Optional<UserOAuthIdentity> existingIdentityOpt =
+                oauthIdentityRepository.findByProviderAndProviderUserId(PROVIDER_GOOGLE, claims.sub());
+
+        if (existingIdentityOpt.isPresent()) {
+            UserOAuthIdentity identity = existingIdentityOpt.get();
+            user = userRepository.findById(identity.getUserId())
+                    .orElseThrow(() -> new MaithilException("ACCESS_DENIED", "Administrator account not found"));
+            if (user.getRoles() == null || !user.getRoles().contains(Role.ADMIN)) {
+                throw new MaithilException("ACCESS_DENIED", "This portal is restricted to administrator accounts.");
+            }
+            identity.setEmail(claims.email());
+            if (claims.picture() != null && !claims.picture().isBlank()) {
+                identity.setAvatarUrl(claims.picture());
+            }
+            identity.setLastLoginAt(now);
+            oauthIdentityRepository.save(identity);
+        } else {
+            user = userRepository.findByEmail(claims.email())
+                    .orElseThrow(() -> new MaithilException("ACCESS_DENIED",
+                            "No administrator account found for this Google email."));
+            if (user.getRoles() == null || !user.getRoles().contains(Role.ADMIN)) {
+                throw new MaithilException("ACCESS_DENIED", "This portal is restricted to administrator accounts.");
+            }
+            UserOAuthIdentity newIdentity = new UserOAuthIdentity();
+            newIdentity.setUserId(user.getId());
+            newIdentity.setProvider(PROVIDER_GOOGLE);
+            newIdentity.setProviderUserId(claims.sub());
+            newIdentity.setEmail(claims.email());
+            newIdentity.setAvatarUrl(claims.picture());
+            newIdentity.setLastLoginAt(now);
+            oauthIdentityRepository.save(newIdentity);
+            linkedExisting = true;
+            log.info("Linked Google OAuth identity to existing ADMIN userId={}", user.getId());
+        }
+
+        if (!user.isEnabled()) {
+            throw new IllegalStateException("Account disabled");
+        }
+        if (user.isAccountLocked()) {
+            throw new IllegalStateException("Account locked");
+        }
+
+        user.setFailedLoginAttempts(0);
+        userRepository.save(user);
+
+        Set<String> roles = user.getRoles().stream().map(Enum::name).collect(Collectors.toSet());
+        String accessToken = jwtService.generateToken(user.getId().toString(), user.getEmail(), user.getFullName(), roles);
+        String refreshToken = refreshTokenService.create(user.getId()).getToken();
+        Instant expiresAt = jwtService.getExpiryInstant(accessToken);
+
+        return new OAuthLoginResult(
+                new LoginResponse(accessToken, refreshToken, expiresAt, roles),
+                linkedExisting,
+                false
+        );
+    }
+
     @SuppressWarnings("unchecked")
     private GoogleTokenClaims verifyGoogleIdToken(String idToken) {
         String url = UriComponentsBuilder.fromUriString(GOOGLE_TOKENINFO_URL)
