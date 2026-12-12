@@ -79,6 +79,11 @@ public class JobScheduleService {
         return dynamicScheduler.pauseAllSchedules();
     }
 
+    @Transactional
+    public int resumeAllSchedules() {
+        return dynamicScheduler.resumeAllSchedules();
+    }
+
     public JobScheduleResponse mapToResponse(JobSchedule s) {
         return JobScheduleResponse.builder()
                 .id(s.getId())

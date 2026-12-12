@@ -57,4 +57,14 @@ public class JobScheduleController {
                 : "Switched off " + disabledCount + " active schedule(s).";
         return ResponseEntity.ok(ApiResponse.ok(Map.of("disabledCount", disabledCount), msg));
     }
+
+    @PostMapping("/resume-all")
+    @Operation(summary = "Enable (resume) all currently paused/disabled job schedules at once")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> resumeAllSchedules() {
+        int enabledCount = scheduleService.resumeAllSchedules();
+        String msg = enabledCount == 0
+                ? "All configured job schedules are already ON."
+                : "Enabled " + enabledCount + " paused schedule(s).";
+        return ResponseEntity.ok(ApiResponse.ok(Map.of("enabledCount", enabledCount), msg));
+    }
 }

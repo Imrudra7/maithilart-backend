@@ -151,6 +151,32 @@ public class DynamicSchedulerService {
         return enabledSchedules.size();
     }
 
+    @Transactional
+    public synchronized int resumeAllSchedules() {
+        List<JobSchedule> disabledSchedules = scheduleRepo.findAll().stream()
+                .filter(s -> !Boolean.TRUE.equals(s.getIsEnabled()))
+                .filter(s -> s.getCronExpression() != null && !s.getCronExpression().isBlank())
+                .toList();
+
+        if (disabledSchedules.isEmpty()) {
+            return 0;
+        }
+
+        for (JobSchedule schedule : disabledSchedules) {
+            schedule.setIsEnabled(true);
+        }
+        scheduleRepo.saveAll(disabledSchedules);
+
+        int scheduledCount = 0;
+        for (JobSchedule schedule : disabledSchedules) {
+            scheduleJob(schedule);
+            scheduledCount++;
+        }
+
+        log.info("Resumed all disabled schedules: enabledCount={}", scheduledCount);
+        return scheduledCount;
+    }
+
     @PreDestroy
     public void shutdown() {
         log.info("Shutting down DynamicSchedulerService and cancelling all scheduled tasks...");
