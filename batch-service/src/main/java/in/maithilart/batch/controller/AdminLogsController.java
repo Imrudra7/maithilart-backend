@@ -38,38 +38,108 @@ public class AdminLogsController {
     @Value("${maithil.logs.dir:}")
     private String configuredLogsDir;
 
-    private Path resolveLogsRoot() throws IOException {
+    /**
+     * Resolves all log directories across the workspace:
+     * 1) Explicit MAITHIL_LOGS_DIR / maithil.logs.dir (if set)
+     * 2) Shared ../logs (if exists)
+     * 3) Every sibling microservice's <service>/logs directory (e.g. ../product-service/logs)
+     * 4) Local ./logs directory
+     */
+    private List<Path> resolveLogRoots() throws IOException {
+        LinkedHashSet<Path> roots = new LinkedHashSet<>();
+
         if (configuredLogsDir != null && !configuredLogsDir.isBlank()) {
             Path p = Paths.get(configuredLogsDir).toAbsolutePath().normalize();
             Files.createDirectories(p);
-            return p;
+            roots.add(p);
         }
         String envDir = System.getenv("MAITHIL_LOGS_DIR");
         if (envDir != null && !envDir.isBlank()) {
             Path p = Paths.get(envDir).toAbsolutePath().normalize();
             Files.createDirectories(p);
-            return p;
+            roots.add(p);
         }
-        Path parentLogs = Paths.get("..", "logs").toAbsolutePath().normalize();
-        if (Files.isDirectory(parentLogs)) {
-            return parentLogs;
+
+        Path cwd = Paths.get("").toAbsolutePath().normalize();
+        Path workspaceRoot = cwd.getParent() != null ? cwd.getParent() : cwd;
+
+        // Check shared workspace/logs
+        Path sharedLogs = workspaceRoot.resolve("logs").normalize();
+        if (Files.isDirectory(sharedLogs)) {
+            roots.add(sharedLogs);
         }
-        Path localLogs = Paths.get("logs").toAbsolutePath().normalize();
-        Files.createDirectories(localLogs);
-        return localLogs;
+
+        // Check every sibling microservice's <service>/logs
+        if (Files.isDirectory(workspaceRoot)) {
+            try (Stream<Path> dirs = Files.list(workspaceRoot)) {
+                dirs.filter(Files::isDirectory).forEach(dir -> {
+                    Path svcLogs = dir.resolve("logs").normalize();
+                    if (Files.isDirectory(svcLogs)) {
+                        roots.add(svcLogs);
+                    }
+                });
+            } catch (IOException ignored) {
+            }
+        }
+
+        // Fallback: local ./logs
+        Path localLogs = cwd.resolve("logs").normalize();
+        if (Files.isDirectory(localLogs) || roots.isEmpty()) {
+            Files.createDirectories(localLogs);
+            roots.add(localLogs);
+        }
+
+        return new ArrayList<>(roots);
     }
 
-    private Path resolveSafeFile(String fileName) throws IOException {
-        if (fileName == null || fileName.isBlank()
-                || fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+    private Path resolvePrimaryArchiveDir() throws IOException {
+        List<Path> roots = resolveLogRoots();
+        return roots.get(0);
+    }
+
+    /**
+     * Maps a display key like "product-service/product-service.log" or "batch-service.log"
+     * back to a real, path-traversal-safe Path inside one of the allowed log roots.
+     */
+    private Path resolveSafeFile(String fileKey) throws IOException {
+        if (fileKey == null || fileKey.isBlank() || fileKey.contains("..") || fileKey.contains("\\")) {
             throw new IllegalArgumentException("Invalid file name");
         }
-        Path root = resolveLogsRoot();
-        Path resolved = root.resolve(fileName).normalize();
-        if (!resolved.startsWith(root)) {
-            throw new IllegalArgumentException("Path traversal blocked");
+        String cleaned = fileKey.trim();
+        List<Path> roots = resolveLogRoots();
+
+        for (Path root : roots) {
+            String servicePrefix = resolveServiceLabel(root);
+            // Match "<service>/<filename>"
+            if (cleaned.startsWith(servicePrefix + "/")) {
+                String leaf = cleaned.substring(servicePrefix.length() + 1);
+                if (!leaf.contains("/")) {
+                    Path candidate = root.resolve(leaf).normalize();
+                    if (candidate.startsWith(root) && Files.exists(candidate)) {
+                        return candidate;
+                    }
+                }
+            }
+            // Match plain "<filename>" directly inside root
+            if (!cleaned.contains("/")) {
+                Path candidate = root.resolve(cleaned).normalize();
+                if (candidate.startsWith(root) && Files.exists(candidate)) {
+                    return candidate;
+                }
+            }
         }
-        return resolved;
+        throw new IllegalArgumentException("Log file not found: " + fileKey);
+    }
+
+    private String resolveServiceLabel(Path logRoot) {
+        Path parent = logRoot.getParent();
+        if (parent != null && parent.getFileName() != null) {
+            String parentName = parent.getFileName().toString();
+            if (!parentName.equalsIgnoreCase("maithilart-backend") && !parentName.equalsIgnoreCase("LOCAL")) {
+                return parentName;
+            }
+        }
+        return "shared";
     }
 
     private boolean isAllowedFile(Path p) {
@@ -79,65 +149,58 @@ public class AdminLogsController {
     }
 
     @GetMapping("/files")
-    @Operation(summary = "List all log and archive files in the logs directory")
+    @Operation(summary = "List all log and archive files across all microservices")
     public ResponseEntity<ApiResponse<Map<String, Object>>> listFiles() throws IOException {
-        Path root = resolveLogsRoot();
+        List<Path> roots = resolveLogRoots();
         List<Map<String, Object>> files = new ArrayList<>();
         long totalBytes = 0L;
 
-        try (Stream<Path> stream = Files.list(root)) {
-            List<Path> sorted = stream
-                    .filter(this::isAllowedFile)
-                    .sorted((a, b) -> {
-                        try {
-                            return Files.getLastModifiedTime(b).compareTo(Files.getLastModifiedTime(a));
-                        } catch (IOException e) {
-                            return 0;
-                        }
-                    })
-                    .toList();
+        for (Path root : roots) {
+            String serviceLabel = resolveServiceLabel(root);
+            try (Stream<Path> stream = Files.list(root)) {
+                for (Path p : stream.filter(this::isAllowedFile).toList()) {
+                    long size = Files.size(p);
+                    totalBytes += size;
+                    String leafName = p.getFileName().toString();
+                    String lower = leafName.toLowerCase(Locale.ROOT);
+                    String type = (lower.endsWith(".zip") || lower.endsWith(".gz")) ? "ARCHIVE" : "LOG";
+                    String key = serviceLabel + "/" + leafName;
 
-            for (Path p : sorted) {
-                long size = Files.size(p);
-                totalBytes += size;
-                String name = p.getFileName().toString();
-                String lower = name.toLowerCase(Locale.ROOT);
-                String type = (lower.endsWith(".zip") || lower.endsWith(".gz")) ? "ARCHIVE" : "LOG";
-
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("name", name);
-                item.put("sizeBytes", size);
-                item.put("lastModified", Files.getLastModifiedTime(p).toInstant().toString());
-                item.put("type", type);
-                item.put("service", inferServiceName(name, type));
-                files.add(item);
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("name", key);
+                    item.put("sizeBytes", size);
+                    item.put("lastModified", Files.getLastModifiedTime(p).toInstant().toString());
+                    item.put("type", type);
+                    item.put("service", "ARCHIVE".equals(type) ? "archives" : inferServiceName(serviceLabel, leafName));
+                    files.add(item);
+                }
+            } catch (IOException ignored) {
             }
         }
 
+        files.sort((a, b) -> String.valueOf(b.get("lastModified")).compareTo(String.valueOf(a.get("lastModified"))));
+
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("logsDir", root.toString());
+        payload.put("logsDir", roots.stream().map(Path::toString).toList());
         payload.put("totalBytes", totalBytes);
         payload.put("files", files);
         return ResponseEntity.ok(ApiResponse.ok(payload, "Log files listed"));
     }
 
-    private String inferServiceName(String fileName, String type) {
-        if ("ARCHIVE".equals(type)) return "archives";
-        String lower = fileName.toLowerCase(Locale.ROOT)
-                .replaceAll("\\.(log|txt|gz|zip)$", "")
-                .replaceAll("-\\d{4}-\\d{2}-\\d{2}.*$", "");
-        if (lower.contains("gateway")) return "api-gateway";
-        if (lower.contains("auth")) return "auth-service";
-        if (lower.contains("product")) return "product-service";
-        if (lower.contains("inventory")) return "inventory-service";
-        if (lower.contains("cart")) return "cart-service";
-        if (lower.contains("order")) return "order-service";
-        if (lower.contains("payment")) return "payment-service";
-        if (lower.contains("user")) return "user-service";
-        if (lower.contains("notification")) return "notification-service";
-        if (lower.contains("batch")) return "batch-service";
-        if (lower.contains("event")) return "eventbus";
-        return lower.isBlank() ? "other" : lower;
+    private String inferServiceName(String folderLabel, String fileName) {
+        String combined = (folderLabel + " " + fileName).toLowerCase(Locale.ROOT);
+        if (combined.contains("gateway")) return "api-gateway";
+        if (combined.contains("auth")) return "auth-service";
+        if (combined.contains("product")) return "product-service";
+        if (combined.contains("inventory")) return "inventory-service";
+        if (combined.contains("cart")) return "cart-service";
+        if (combined.contains("order")) return "order-service";
+        if (combined.contains("payment")) return "payment-service";
+        if (combined.contains("user")) return "user-service";
+        if (combined.contains("notification")) return "notification-service";
+        if (combined.contains("batch")) return "batch-service";
+        if (combined.contains("event")) return "eventbus";
+        return folderLabel;
     }
 
     @GetMapping("/tail")
@@ -151,13 +214,8 @@ public class AdminLogsController {
             @RequestParam(required = false) String search) throws IOException {
 
         Path target = resolveSafeFile(file);
-        if (!Files.exists(target) || !Files.isRegularFile(target)) {
-            throw new IllegalArgumentException("Log file not found: " + file);
-        }
-
         int pageSize = Math.min(Math.max(lines, 25), 2000);
         long fileSize = Files.size(target);
-        // Tail mode reads up to last 512 KB; Full mode reads up to 4 MB safely
         long maxReadBytes = full ? (4L * 1024L * 1024L) : (512L * 1024L);
         long startPos = Math.max(0L, fileSize - maxReadBytes);
         boolean truncatedBySize = startPos > 0;
@@ -188,7 +246,6 @@ public class AdminLogsController {
 
         int totalMatched = filtered.size();
         int totalPages = Math.max(1, (int) Math.ceil((double) totalMatched / pageSize));
-        // Page 1 = latest lines (end of file) so admins see newest logs first, or paginate backward
         int safePage = Math.min(Math.max(page, 1), totalPages);
         int toIndex = Math.max(0, totalMatched - (safePage - 1) * pageSize);
         int fromIndex = Math.max(0, toIndex - pageSize);
@@ -213,9 +270,6 @@ public class AdminLogsController {
     @Operation(summary = "Download a log or zip archive file")
     public ResponseEntity<Resource> downloadFile(@RequestParam String file) throws IOException {
         Path target = resolveSafeFile(file);
-        if (!Files.exists(target) || !Files.isRegularFile(target)) {
-            return ResponseEntity.notFound().build();
-        }
         Resource resource = new FileSystemResource(target);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
@@ -225,25 +279,28 @@ public class AdminLogsController {
     }
 
     @PostMapping("/archive")
-    @Operation(summary = "Create a ZIP archive of selected or all .log files")
+    @Operation(summary = "Create a ZIP archive of all microservice .log files")
     public ResponseEntity<ApiResponse<Map<String, Object>>> archiveLogs(
             @RequestBody(required = false) Map<String, Object> body) throws IOException {
 
-        Path root = resolveLogsRoot();
-        List<Path> toZip = new ArrayList<>();
+        List<Path> roots = resolveLogRoots();
+        Map<String, Path> toZip = new LinkedHashMap<>();
 
         Object requested = body != null ? body.get("files") : null;
         if (requested instanceof List<?> list && !list.isEmpty()) {
             for (Object item : list) {
-                Path p = resolveSafeFile(String.valueOf(item));
-                if (Files.isRegularFile(p)) {
-                    toZip.add(p);
-                }
+                String key = String.valueOf(item);
+                Path p = resolveSafeFile(key);
+                toZip.put(key, p);
             }
         } else {
-            try (Stream<Path> stream = Files.list(root)) {
-                stream.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".log"))
-                        .forEach(toZip::add);
+            for (Path root : roots) {
+                String svc = resolveServiceLabel(root);
+                try (Stream<Path> stream = Files.list(root)) {
+                    stream.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".log"))
+                            .forEach(p -> toZip.put(svc + "/" + p.getFileName().toString(), p));
+                } catch (IOException ignored) {
+                }
             }
         }
 
@@ -251,19 +308,20 @@ public class AdminLogsController {
             throw new IllegalArgumentException("No log files available to archive");
         }
 
+        Path archiveDir = resolvePrimaryArchiveDir();
         String archiveName = "logs-archive-" + ARCHIVE_FMT.format(Instant.now()) + ".zip";
-        Path zipPath = root.resolve(archiveName);
+        Path zipPath = archiveDir.resolve(archiveName);
 
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipPath))) {
-            for (Path src : toZip) {
-                zos.putNextEntry(new ZipEntry(src.getFileName().toString()));
-                Files.copy(src, zos);
+            for (Map.Entry<String, Path> entry : toZip.entrySet()) {
+                zos.putNextEntry(new ZipEntry(entry.getKey()));
+                Files.copy(entry.getValue(), zos);
                 zos.closeEntry();
             }
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("name", archiveName);
+        payload.put("name", resolveServiceLabel(archiveDir) + "/" + archiveName);
         payload.put("sizeBytes", Files.size(zipPath));
         payload.put("filesIncluded", toZip.size());
         return ResponseEntity.ok(ApiResponse.ok(payload, "Archive created: " + archiveName));
@@ -273,9 +331,6 @@ public class AdminLogsController {
     @Operation(summary = "Delete a log/archive file, or truncate if actively locked")
     public ResponseEntity<ApiResponse<Map<String, Object>>> deleteOrTruncateFile(@RequestParam String file) throws IOException {
         Path target = resolveSafeFile(file);
-        if (!Files.exists(target)) {
-            throw new IllegalArgumentException("File not found: " + file);
-        }
 
         boolean deleted = false;
         boolean truncated = false;
@@ -283,7 +338,6 @@ public class AdminLogsController {
             Files.delete(target);
             deleted = true;
         } catch (IOException lockedEx) {
-            // Active log file on Windows may be locked; truncate in-place instead
             Files.write(target, new byte[0], StandardOpenOption.TRUNCATE_EXISTING);
             truncated = true;
         }
@@ -299,22 +353,25 @@ public class AdminLogsController {
     @GetMapping("/system-health")
     @Operation(summary = "Get live JVM, CPU, disk, and logs storage health")
     public ResponseEntity<ApiResponse<Map<String, Object>>> systemHealth() throws IOException {
-        Path root = resolveLogsRoot();
+        List<Path> roots = resolveLogRoots();
         Runtime rt = Runtime.getRuntime();
         long heapUsedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
         long heapMaxMb = rt.maxMemory() / (1024 * 1024);
         long uptimeSeconds = ManagementFactory.getRuntimeMXBean().getUptime() / 1000;
 
-        FileStore store = Files.getFileStore(root);
+        FileStore store = Files.getFileStore(roots.get(0));
         long diskFreeGb = store.getUsableSpace() / (1024L * 1024L * 1024L);
         long diskTotalGb = store.getTotalSpace() / (1024L * 1024L * 1024L);
 
         long logsBytes = 0L;
         int fileCount = 0;
-        try (Stream<Path> stream = Files.list(root)) {
-            for (Path p : stream.filter(this::isAllowedFile).toList()) {
-                logsBytes += Files.size(p);
-                fileCount++;
+        for (Path root : roots) {
+            try (Stream<Path> stream = Files.list(root)) {
+                for (Path p : stream.filter(this::isAllowedFile).toList()) {
+                    logsBytes += Files.size(p);
+                    fileCount++;
+                }
+            } catch (IOException ignored) {
             }
         }
 
@@ -326,7 +383,7 @@ public class AdminLogsController {
         payload.put("osName", System.getProperty("os.name"));
         payload.put("diskFreeGb", diskFreeGb);
         payload.put("diskTotalGb", diskTotalGb);
-        payload.put("logsDir", root.toString());
+        payload.put("logsDir", roots.get(0).toString());
         payload.put("logsTotalBytes", logsBytes);
         payload.put("fileCount", fileCount);
         return ResponseEntity.ok(ApiResponse.ok(payload, "System health fetched"));
