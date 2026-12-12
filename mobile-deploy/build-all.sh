@@ -10,7 +10,14 @@ if [[ "${1:-}" != "--no-pull" ]]; then
   git pull origin main || true
 fi
 
+EXTRA_ARGS=()
+ARCH="$(uname -m || true)"
+if [[ "$ARCH" == armv* || "$ARCH" == arm ]]; then
+  echo "[build-all] Detected 32-bit ARM ($ARCH) — using prebuilt-proto profile."
+  EXTRA_ARGS+=("-Pprebuilt-proto")
+fi
+
 echo "[build-all] Building all MaithilArt modules (skipping tests)..."
-mvn clean package -DskipTests -T 2
+mvn clean package -DskipTests -T 2 "${EXTRA_ARGS[@]}"
 
 echo "[build-all] Build complete! JARs ready under <service>/target/*.jar"

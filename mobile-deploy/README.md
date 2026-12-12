@@ -1,4 +1,4 @@
-# MaithilArt Mobile / Linux Production Deployment
+u# MaithilArt Mobile / Linux Production Deployment
 
 Run all 11 Spring Boot microservices cleanly on an Android phone (Termux) or low-RAM Linux VPS using the exact same folder structure (`maithilart-backend/`), Neon Cloud PostgreSQL, local Redis, and Cloudflare Tunnel (`server.maithilart.in`).
 
