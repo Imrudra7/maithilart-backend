@@ -315,7 +315,8 @@ public class ProductService implements IProductService {
 			return;
 		}
 
-		Instant updateInstant = response.getUpdatedAt() != null ? response.getUpdatedAt() : Instant.now();
+		Instant updateInstant = Instant.now();
+		response.setUpdatedAt(updateInstant);
 		eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", updateInstant.toString());
 	}
 
