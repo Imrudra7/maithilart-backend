@@ -1,2 +1,3 @@
 in.maithilart.common.logging.MaithilLoggingAutoConfiguration
 in.maithilart.common.concurrency.MaithilConcurrencyAutoConfiguration
+in.maithilart.common.grpc.config.MaithilGrpcAutoConfiguration

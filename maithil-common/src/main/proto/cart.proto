@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package in.maithilart.grpc.cart;
+
+option java_multiple_files = true;
+option java_package = "in.maithilart.common.grpc.cart";
+option java_outer_classname = "CartProtoOuter";
+
+service CartGrpcService {
+  rpc CheckoutCart (CartUserRequest) returns (CartProto);
+  rpc ClearCart (CartUserRequest) returns (CartProto);
+}
+
+message CartUserRequest {
+  string user_id = 1;
+}
+
+message CartItemProto {
+  string cart_item_id = 1;
+  string product_id = 2;
+  string variant_id = 3;
+  string product_name = 4;
+  string variant_label = 5;
+  string image_url = 6;
+  int32 quantity = 7;
+  string unit_price = 8;
+  string discounted_price = 9;
+  string value = 10;
+}
+
+message CartProto {
+  string cart_id = 1;
+  string status = 2;
+  repeated CartItemProto items = 3;
+  string item_total_amount = 4;
+  string discounted_item_total_amount = 5;
+  string handling_fee = 6;
+  string delivery_partner_fee = 7;
+  string platform_fee = 8;
+  string to_pay = 9;
+}

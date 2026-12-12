@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package in.maithilart.grpc.order;
+
+option java_multiple_files = true;
+option java_package = "in.maithilart.common.grpc.order";
+option java_outer_classname = "OrderProtoOuter";
+
+service OrderGrpcService {
+  rpc GetOrder (OrderIdRequest) returns (OrderProto);
+  rpc UpdateOrderStatus (UpdateOrderStatusRequest) returns (OrderProto);
+}
+
+message OrderIdRequest {
+  string order_id = 1;
+}
+
+message UpdateOrderStatusRequest {
+  string order_id = 1;
+  string status = 2;
+  string payment_status = 3;
+}
+
+message OrderProto {
+  string order_id = 1;
+  string order_number = 2;
+  string user_id = 3;
+  string status = 4;
+  string payment_status = 5;
+  string total_amount = 6;
+}

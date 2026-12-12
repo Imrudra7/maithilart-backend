@@ -68,12 +68,10 @@ public class OrderService implements IOrderService {
 	private EntityManager entityManager;
 
 	private static final Set<Object> VALID_ORDER_STATUS = Set.of(MaithilConstants.ORDER_CREATED,
-			MaithilConstants.ORDER_PAYMENT_PENDING,
-			MaithilConstants.ORDER_CONFIRMED, MaithilConstants.ORDER_PROCESSING, MaithilConstants.ORDER_PACKED,
-			MaithilConstants.ORDER_SHIPPED, MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT,
-			MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY,
-			MaithilConstants.ORDER_DELIVERED, MaithilConstants.ORDER_CANCELLED,
-			MaithilConstants.ORDER_PAYMENT_FAILED);
+			MaithilConstants.ORDER_PAYMENT_PENDING, MaithilConstants.ORDER_CONFIRMED, MaithilConstants.ORDER_PROCESSING,
+			MaithilConstants.ORDER_PACKED, MaithilConstants.ORDER_SHIPPED,
+			MaithilConstants.ORDER_OUT_FOR_DELIVERY_EVENT, MaithilConstants.ORDER_STATUS_OUT_FOR_DELIVERY,
+			MaithilConstants.ORDER_DELIVERED, MaithilConstants.ORDER_CANCELLED, MaithilConstants.ORDER_PAYMENT_FAILED);
 
 	private static final Map<String, Integer> ORDER_FLOW_RANK = Map.ofEntries(
 			Map.entry(String.valueOf(MaithilConstants.ORDER_CREATED), 0),
@@ -102,7 +100,7 @@ public class OrderService implements IOrderService {
 	private final OrderEventBridge orderEventBridge;
 
 	private final OrderEventMetadataProvider eventMetadataProvider;
-	
+
 	private final OrderCurrentUserProvider currentUserProvider;
 	private final Executor dbReadExecutor;
 
@@ -140,13 +138,11 @@ public class OrderService implements IOrderService {
 	private OrderResponse buildSingleOrderResponse(Order order, boolean includeAddressOrderId) {
 		Executor exec = resolveReadExecutor();
 		UUID orderId = order.getId();
-		var addressFuture = CompletableFuture.supplyAsync(
-				() -> orderAddressRepository.findByOrderId(orderId).orElseThrow(
-						() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_ADDRESS_NOT_FOUND)),
+		var addressFuture = CompletableFuture.supplyAsync(() -> orderAddressRepository.findByOrderId(orderId)
+				.orElseThrow(() -> new MaithilException(MaithilConstants.FAILED_STATUS,
+						MaithilConstants.ORDER_ADDRESS_NOT_FOUND)),
 				exec);
-		var itemsFuture = CompletableFuture.supplyAsync(
-				() -> orderItemRepository.findByOrderId(orderId),
-				exec);
+		var itemsFuture = CompletableFuture.supplyAsync(() -> orderItemRepository.findByOrderId(orderId), exec);
 		try {
 			CompletableFuture.allOf(addressFuture, itemsFuture).join();
 		} catch (CompletionException ex) {
@@ -177,8 +173,8 @@ public class OrderService implements IOrderService {
 		response.setPaymentStatus(order.getPaymentStatus());
 
 		response.setItemTotalAmount(order.getSubtotalAmount());
-		response.setDiscountedItemTotalAmount(order.getSubtotalAmount().subtract(
-				order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO));
+		response.setDiscountedItemTotalAmount(order.getSubtotalAmount()
+				.subtract(order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO));
 		response.setHandlingFee(order.getHandlingFee());
 		response.setPlatformFee(order.getPlatformFee());
 		response.setDeliveryPartnerFee(order.getDeliveryPartnerFee());
@@ -228,7 +224,7 @@ public class OrderService implements IOrderService {
 
 	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_CANCELLED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
 	@Override
-	public OrderResponse cancelOrder(UUID orderId, String userId) throws Exception{
+	public OrderResponse cancelOrder(UUID orderId, String userId) throws Exception {
 
 		acquireUserOrderLock(userId);
 
@@ -263,7 +259,7 @@ public class OrderService implements IOrderService {
 
 	@PublishMaithilEvent(eventType = MaithilConstants.ORDER_ADDRESS_UPDATED_EVENT, entityType = MaithilConstants.ENTITY_ORDER, correlationIdField = "orderId", entityIdField = "orderId")
 	@Override
-	public OrderResponse updateAddress(UUID orderId, String userId, PlaceOrderRequest request) throws Exception{
+	public OrderResponse updateAddress(UUID orderId, String userId, PlaceOrderRequest request) throws Exception {
 
 		Order order = orderRepository.findByIdAndUserId(orderId, UUID.fromString(userId)).orElseThrow(
 				() -> new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.ORDER_NOT_FOUND));
@@ -329,8 +325,7 @@ public class OrderService implements IOrderService {
 		orderAddressHistoryRepository.save(history);
 
 		addMetadataIfAvailable(order);
-		eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE",
-				"ADDR-" + Instant.now().toEpochMilli());
+		eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", "ADDR-" + Instant.now().toEpochMilli());
 
 		return getOrder(orderId, userId);
 	}
@@ -339,8 +334,8 @@ public class OrderService implements IOrderService {
 	@Transactional(readOnly = true)
 	public OrderResponse getActivePendingOrder(String userId) {
 		UUID userUuid = UUID.fromString(userId);
-		List<Order> candidates = orderRepository.findByUserIdAndStatusInOrderByCreatedAtDesc(
-				userUuid, List.of(MaithilConstants.ORDER_PAYMENT_PENDING, MaithilConstants.ORDER_CREATED));
+		List<Order> candidates = orderRepository.findByUserIdAndStatusInOrderByCreatedAtDesc(userUuid,
+				List.of(MaithilConstants.ORDER_PAYMENT_PENDING, MaithilConstants.ORDER_CREATED));
 		if (candidates == null || candidates.isEmpty()) {
 			return null;
 		}
@@ -348,7 +343,8 @@ public class OrderService implements IOrderService {
 		try {
 			cart = cartClient.checkoutCart(userId).getData();
 		} catch (Exception ex) {
-			log.debug("Could not fetch cart while checking active pending order for userId={}: {}", userId, ex.getMessage());
+			log.debug("Could not fetch cart while checking active pending order for userId={}: {}", userId,
+					ex.getMessage());
 		}
 		Instant cutoff = Instant.now().minus(PENDING_CHECKOUT_REUSE_MINUTES, ChronoUnit.MINUTES);
 		for (Order candidate : candidates) {
@@ -365,7 +361,7 @@ public class OrderService implements IOrderService {
 	}
 
 	@Override
-	public OrderResponse placeOrder(String userId, PlaceOrderRequest request) throws Exception{
+	public OrderResponse placeOrder(String userId, PlaceOrderRequest request) throws Exception {
 
 		acquireUserOrderLock(userId);
 
@@ -381,10 +377,11 @@ public class OrderService implements IOrderService {
 
 		UUID userUuid = UUID.fromString(userId);
 		Instant reuseCutoff = Instant.now().minus(PENDING_CHECKOUT_REUSE_MINUTES, ChronoUnit.MINUTES);
-		List<Order> openPendingOrders = orderRepository.findByUserIdAndStatusInOrderByCreatedAtDesc(
-				userUuid, List.of(MaithilConstants.ORDER_PAYMENT_PENDING, MaithilConstants.ORDER_CREATED));
+		List<Order> openPendingOrders = orderRepository.findByUserIdAndStatusInOrderByCreatedAtDesc(userUuid,
+				List.of(MaithilConstants.ORDER_PAYMENT_PENDING, MaithilConstants.ORDER_CREATED));
 
-		Order matchingPendingOrder = findMatchingPendingOrder(openPendingOrders, request.getPendingOrderId(), cart, reuseCutoff);
+		Order matchingPendingOrder = findMatchingPendingOrder(openPendingOrders, request.getPendingOrderId(), cart,
+				reuseCutoff);
 		if (matchingPendingOrder != null) {
 			syncPendingOrderAddressIfChanged(matchingPendingOrder.getId(), userId, request);
 			if (!MaithilConstants.ORDER_PAYMENT_PENDING.equals(matchingPendingOrder.getStatus())
@@ -397,10 +394,12 @@ public class OrderService implements IOrderService {
 			return getOrder(matchingPendingOrder.getId(), userId);
 		}
 
-		// Validate available stock (including any units temporarily held by this user's own stale pending orders)
+		// Validate available stock (including any units temporarily held by this user's
+		// own stale pending orders)
 		validateStockBeforeOrder(cart, openPendingOrders);
 
-		// Cancel any outdated unpaid pending orders so old stock reservations are released cleanly
+		// Cancel any outdated unpaid pending orders so old stock reservations are
+		// released cleanly
 		cancelStalePendingOrdersExcept(openPendingOrders, null);
 
 		UUID orderId = UUID.randomUUID();
@@ -522,8 +521,7 @@ public class OrderService implements IOrderService {
 		}
 		try {
 			entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(:lockKey))")
-					.setParameter("lockKey", "order:" + userId)
-					.getSingleResult();
+					.setParameter("lockKey", "order:" + userId).getSingleResult();
 		} catch (Exception ex) {
 			log.debug("Advisory order lock skipped: {}", ex.getMessage());
 		}
@@ -539,14 +537,14 @@ public class OrderService implements IOrderService {
 				|| MaithilConstants.ORDER_PAYMENT_FAILED.equalsIgnoreCase(payStatus);
 	}
 
-	private Order findMatchingPendingOrder(List<Order> candidates, UUID preferredOrderId, CartResponse cart, Instant reuseCutoff) {
+	private Order findMatchingPendingOrder(List<Order> candidates, UUID preferredOrderId, CartResponse cart,
+			Instant reuseCutoff) {
 		if (candidates == null || candidates.isEmpty()) {
 			return null;
 		}
 		if (preferredOrderId != null) {
 			for (Order candidate : candidates) {
-				if (preferredOrderId.equals(candidate.getId())
-						&& isEligibleForReuse(candidate, reuseCutoff)
+				if (preferredOrderId.equals(candidate.getId()) && isEligibleForReuse(candidate, reuseCutoff)
 						&& matchesCart(candidate, cart)) {
 					return candidate;
 				}
@@ -569,13 +567,15 @@ public class OrderService implements IOrderService {
 		Map<UUID, Integer> orderQtyByVariant = new HashMap<>();
 		for (OrderItem item : existingItems) {
 			if (item.getVariantId() != null) {
-				orderQtyByVariant.merge(item.getVariantId(), item.getQuantity() != null ? item.getQuantity() : 0, Integer::sum);
+				orderQtyByVariant.merge(item.getVariantId(), item.getQuantity() != null ? item.getQuantity() : 0,
+						Integer::sum);
 			}
 		}
 		Map<UUID, Integer> cartQtyByVariant = new HashMap<>();
 		for (CartItemResponse item : cart.getItems()) {
 			if (item.getVariantId() != null) {
-				cartQtyByVariant.merge(item.getVariantId(), item.getQuantity() != null ? item.getQuantity() : 0, Integer::sum);
+				cartQtyByVariant.merge(item.getVariantId(), item.getQuantity() != null ? item.getQuantity() : 0,
+						Integer::sum);
 			}
 		}
 		return Objects.equals(orderQtyByVariant, cartQtyByVariant);
@@ -655,11 +655,10 @@ public class OrderService implements IOrderService {
 			inventoryClient.reserveOrder(orderId, items);
 		} catch (FeignException ex) {
 			if (ex.status() >= 400 && ex.status() < 500) {
-				throw new MaithilException(MaithilConstants.FAILED_STATUS,
-						"Insufficient stock to reserve order items");
+				throw new MaithilException(MaithilConstants.FAILED_STATUS, "Insufficient stock to reserve order items");
 			}
-			log.warn("Synchronous inventory reserve skipped (inventory unavailable) for orderId={}: {}",
-					orderId, ex.getMessage());
+			log.warn("Synchronous inventory reserve skipped (inventory unavailable) for orderId={}: {}", orderId,
+					ex.getMessage());
 		} catch (Exception ex) {
 			log.warn("Synchronous inventory reserve skipped for orderId={}: {}", orderId, ex.getMessage());
 		}
@@ -672,18 +671,15 @@ public class OrderService implements IOrderService {
 		try {
 			inventoryClient.releaseOrder(orderId, items != null ? items : Collections.emptyList());
 		} catch (Exception ex) {
-			log.warn("Synchronous inventory release failed for orderId={} (async EventBus will retry): {}",
-					orderId, ex.getMessage());
+			log.warn("Synchronous inventory release failed for orderId={} (async EventBus will retry): {}", orderId,
+					ex.getMessage());
 		}
 	}
 
 	private void validateStockBeforeOrder(CartResponse cart, List<Order> ownPendingOrdersToCancel) {
 		try {
-			List<UUID> variantIds = cart.getItems().stream()
-					.map(CartItemResponse::getVariantId)
-					.filter(Objects::nonNull)
-					.distinct()
-					.toList();
+			List<UUID> variantIds = cart.getItems().stream().map(CartItemResponse::getVariantId)
+					.filter(Objects::nonNull).distinct().toList();
 			if (variantIds.isEmpty()) {
 				return;
 			}
@@ -718,8 +714,8 @@ public class OrderService implements IOrderService {
 				int effectiveAvailable = availableByVariant.get(vid) + ownHeldQty.getOrDefault(vid, 0);
 				int requested = item.getQuantity() != null ? item.getQuantity() : 0;
 				if (effectiveAvailable < requested) {
-					throw new MaithilException(MaithilConstants.FAILED_STATUS,
-							"Insufficient stock for " + item.getProductName() + " (available: " + Math.max(0, effectiveAvailable) + ")");
+					throw new MaithilException(MaithilConstants.FAILED_STATUS, "Insufficient stock for "
+							+ item.getProductName() + " (available: " + Math.max(0, effectiveAvailable) + ")");
 				}
 			}
 		} catch (MaithilException ex) {
@@ -759,14 +755,14 @@ public class OrderService implements IOrderService {
 
 		List<UUID> orderIds = orders.stream().map(Order::getId).toList();
 		Executor exec = resolveReadExecutor();
-		var addressFuture = CompletableFuture.supplyAsync(
-				() -> orderAddressRepository.findByOrderIdIn(orderIds).stream()
-						.collect(Collectors.toMap(OrderAddress::getOrderId, Function.identity(), (a, b) -> a)),
-				exec);
-		var itemsFuture = CompletableFuture.supplyAsync(
-				() -> orderItemRepository.findByOrderIdInOrderByCreatedAtAsc(orderIds).stream()
-						.collect(Collectors.groupingBy(OrderItem::getOrderId)),
-				exec);
+		var addressFuture = CompletableFuture
+				.supplyAsync(
+						() -> orderAddressRepository.findByOrderIdIn(orderIds).stream()
+								.collect(Collectors.toMap(OrderAddress::getOrderId, Function.identity(), (a, b) -> a)),
+						exec);
+		var itemsFuture = CompletableFuture
+				.supplyAsync(() -> orderItemRepository.findByOrderIdInOrderByCreatedAtAsc(orderIds).stream()
+						.collect(Collectors.groupingBy(OrderItem::getOrderId)), exec);
 		CompletableFuture.allOf(addressFuture, itemsFuture).join();
 
 		Map<UUID, OrderAddress> addressMap = addressFuture.join();
@@ -862,35 +858,33 @@ public class OrderService implements IOrderService {
 
 		return buildSingleOrderResponse(order, false);
 	}
+
 	private void addMetadataIfAvailable(Object anyInput) {
 
-	    if (anyInput instanceof Order order) {
-	    	eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", order.getStatus());
-	    	if (order.getUserId() != null) {
-	    		eventMetadataProvider.getEventMetadata().put("userId", order.getUserId().toString());
-	    	}
-	    }
+		if (anyInput instanceof Order order) {
+			eventMetadataProvider.getEventMetadata().put("IDEMPOTENCY-VALUE", order.getStatus());
+			if (order.getUserId() != null) {
+				eventMetadataProvider.getEventMetadata().put("userId", order.getUserId().toString());
+			}
+		}
 
-	    MaithilPrincipal principal = currentUserProvider.getCurrentUser();
+		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 
-	    if (principal == null) {
-	        return;
-	    }
+		if (principal == null) {
+			return;
+		}
 
-	    if (principal.getEmail() != null && !principal.getEmail().isBlank()) {
-	        eventMetadataProvider.getEventMetadata()
-	                .put("email", principal.getEmail());
-	    }
+		if (principal.getEmail() != null && !principal.getEmail().isBlank()) {
+			eventMetadataProvider.getEventMetadata().put("email", principal.getEmail());
+		}
 
-	    if (principal.getFullName() != null && !principal.getFullName().isBlank()) {
-	        eventMetadataProvider.getEventMetadata()
-	                .put("fullName", principal.getFullName());
-	    }
-	    
-	    if (principal.getUserId() != null && !principal.getUserId().isBlank()) {
-	        eventMetadataProvider.getEventMetadata()
-	                .put("userId", principal.getUserId());
-	    }
+		if (principal.getFullName() != null && !principal.getFullName().isBlank()) {
+			eventMetadataProvider.getEventMetadata().put("fullName", principal.getFullName());
+		}
+
+		if (principal.getUserId() != null && !principal.getUserId().isBlank()) {
+			eventMetadataProvider.getEventMetadata().put("userId", principal.getUserId());
+		}
 	}
 
 	@Override

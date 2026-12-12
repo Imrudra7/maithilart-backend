@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package in.maithilart.grpc.product;
+
+option java_multiple_files = true;
+option java_package = "in.maithilart.common.grpc.product";
+option java_outer_classname = "ProductProtoOuter";
+
+service ProductGrpcService {
+  rpc GetProductsByIds (ProductIdsRequest) returns (ProductListResponse);
+}
+
+message ProductIdsRequest {
+  repeated string product_ids = 1;
+}
+
+message ProductVariantProto {
+  string id = 1;
+  string sku_code = 2;
+  string price = 3;
+  string sale_price = 4;
+  bool active = 5;
+  int32 stock_quantity = 6;
+  map<string, string> variant_attributes = 7;
+}
+
+message ProductProto {
+  string id = 1;
+  string name = 2;
+  string slug = 3;
+  string image_url = 4;
+  bool active = 5;
+  repeated ProductVariantProto variants = 6;
+}
+
+message ProductListResponse {
+  repeated ProductProto products = 1;
+}
