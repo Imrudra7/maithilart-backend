@@ -83,24 +83,33 @@ public class NotificationTemplateBootstrap {
 
     private void seedUserCreated() {
         String key = MaithilConstants.USER_CREATED;
-        ensureEmail(
-                key,
-                "Welcome to MaithilHaat, {{firstName|Collector}} — Handcrafted Bihar Awaits",
-                brandEmail(
-                        "ATELIER MEMBERSHIP",
-                        "Swagat hai, {{firstName|Collector}}",
-                        "Your MaithilHaat collector account is ready. Explore Madhubani paintings, Sikki grass art, handloom textiles, and artisanal Mithila delicacies crafted directly in Darbhanga & Madhubani.",
-                        detailBox(
-                                "Account Email", "{{email}}",
-                                "Origin Hub", "Darbhanga & Madhubani, Bihar",
-                                "Checkout Shield", "Verified UPI · Razorpay · COD"
-                        ),
-                        "",
-                        "Explore Atelier Collection",
-                        "{{shopUrl}}"
+        String subject = "Welcome to MaithilHaat, {{firstName|Collector}} — Your Mithila Atelier Account Is Ready";
+        String extraHighlights =
+                "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:18px 0 8px 0;border-collapse:collapse;'>"
+                + "<tr><td style='padding:10px 14px;background:#faf7f2;border-left:3px solid #7c2d12;border-radius:6px;font-size:13px;color:#3f2e24;line-height:1.6;'>"
+                + "<strong style='color:#25140d;'>What awaits you at MaithilHaat:</strong><br/>"
+                + "&#10003; Handcrafted Madhubani paintings, Sikki grass art &amp; handloom textiles<br/>"
+                + "&#10003; Sourced directly from verified artisan clusters in Darbhanga &amp; Madhubani<br/>"
+                + "&#10003; Shock-proof insured transit &amp; live order tracking"
+                + "</td></tr></table>";
+        String htmlBody = brandEmail(
+                "ATELIER MEMBERSHIP",
+                "Namaste {{firstName|Collector}}, welcome to MaithilHaat!",
+                "Thank you for joining the MaithilHaat Atelier community. Your collector account is now active and ready to explore authentic handcrafted treasures from Bihar.",
+                detailBox(
+                        "Account Holder", "{{fullName|Collector}}",
+                        "Registered Email", "{{email}}",
+                        "Origin Hub", "Darbhanga & Madhubani, Bihar"
                 ),
-                "Swagat hai {{firstName|Collector}}! Your MaithilHaat account ({{email}}) is active. Explore authentic Mithila craft at {{shopUrl}}."
+                extraHighlights,
+                "Explore Atelier Collection",
+                "{{shopUrl}}"
         );
+        String textBody = "Namaste {{firstName|Collector}}! Welcome to MaithilHaat Atelier. "
+                + "Your collector account ({{email}}) is now active. "
+                + "Explore authentic handcrafted Madhubani art, Sikki decor, and regional treats at {{shopUrl}}.";
+
+        upsertEmailTemplate(key, subject, htmlBody, textBody);
         ensureWhatsapp(
                 key,
                 "maithilhaat_welcome_v1",
@@ -117,6 +126,23 @@ public class NotificationTemplateBootstrap {
                 "Your collector account is ready. Discover handpicked Madhubani paintings & Bihar craft.",
                 "{{shopUrl}}"
         );
+    }
+
+    private void upsertEmailTemplate(String templateKey, String subject, String htmlBody, String textBody) {
+        Optional<NotificationTemplate> existing =
+                templateRepo.findFirstByTemplateKeyAndChannelOrderByVersionDesc(templateKey, MaithilConstants.EMAIL);
+        if (existing.isEmpty()) {
+            ensureEmail(templateKey, subject, htmlBody, textBody);
+            return;
+        }
+        NotificationTemplate meta = existing.get();
+        emailRepo.findById(meta.getId()).ifPresent(email -> {
+            email.setSubject(subject);
+            email.setHtmlBody(htmlBody);
+            email.setTextBody(textBody);
+            emailRepo.save(email);
+            log.info("Upgraded {} email template (id={}) to latest redesigned version.", templateKey, meta.getId());
+        });
     }
 
     private void seedPasswordResetRequested() {

@@ -329,11 +329,12 @@ public class NotificationPayloadEnricher {
             putIfPresent(ctx, "phoneNumber", addr.get("phoneNumber"));
         }
 
-        if (fullName == null) {
+        if (fullName == null || fullName.isBlank() || "null".equalsIgnoreCase(fullName.trim())) {
             fullName = "Collector";
         }
         ctx.put("fullName", fullName);
         ctx.put("customerName", fullName);
+        ctx.put("name", fullName);
         String firstName = fullName.contains(" ") ? fullName.substring(0, fullName.indexOf(' ')) : fullName;
         ctx.put("firstName", firstName);
 
