@@ -212,6 +212,14 @@ public class ProductService implements IProductService {
 		response.setType(product.getType());
 		response.setAttributes(product.getAttributes());
 		response.setImageUrl(product.getImageUrl());
+		List<String> urls = product.getImageUrls();
+		if (urls != null && !urls.isEmpty()) {
+			response.setImageUrls(urls);
+		} else if (product.getImageUrl() != null && !product.getImageUrl().isBlank()) {
+			response.setImageUrls(List.of(product.getImageUrl()));
+		} else {
+			response.setImageUrls(List.of());
+		}
 		response.setActive(product.isActive());
 		response.setCreatedAt(product.getCreatedAt());
 

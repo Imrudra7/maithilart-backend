@@ -14,6 +14,7 @@ public class ProductRequest {
     private ProductType type; // PHYSICAL, SERVICE, DIGITAL
     private Map<String, Object> attributes; // JSONB: Brand, Material, etc.
     private String imageUrl;
+    private List<String> imageUrls;
     
     // Aggregate Root logic: Hum product ke sath hi variants create karenge
     private List<ProductVariantRequest> variants;
@@ -42,6 +43,9 @@ public class ProductRequest {
 
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+
+    public List<String> getImageUrls() { return imageUrls; }
+    public void setImageUrls(List<String> imageUrls) { this.imageUrls = imageUrls; }
 
     public List<ProductVariantRequest> getVariants() { return variants; }
     public void setVariants(List<ProductVariantRequest> variants) { this.variants = variants; }

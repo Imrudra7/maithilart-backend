@@ -49,6 +49,10 @@ public class Product {
     @Column(name = "image_url")
     private String imageUrl;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "image_urls", columnDefinition = "jsonb")
+    private List<String> imageUrls;
+
     @Column(name = "is_active")
     private boolean isActive = true;
 
@@ -128,6 +132,14 @@ public class Product {
 
 	public void setImageUrl(String imageUrl) {
 		this.imageUrl = imageUrl;
+	}
+
+	public List<String> getImageUrls() {
+		return imageUrls;
+	}
+
+	public void setImageUrls(List<String> imageUrls) {
+		this.imageUrls = imageUrls;
 	}
 
 	public boolean isActive() {

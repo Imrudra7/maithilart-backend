@@ -17,15 +17,14 @@ public class ProductResponse {
     private ProductType type;
     private Map<String, Object> attributes;
     private String imageUrl;
+    private List<String> imageUrls;
     private boolean isActive;
     private Instant createdAt;
     private Instant updatedAt;
     private List<ProductVariantResponse> variants;
 
-    // Constructors
     public ProductResponse() {}
 
-    // Getters and Setters
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
 
@@ -50,6 +49,9 @@ public class ProductResponse {
     public String getImageUrl() { return imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
 
+    public List<String> getImageUrls() { return imageUrls; }
+    public void setImageUrls(List<String> imageUrls) { this.imageUrls = imageUrls; }
+
     public boolean isActive() { return isActive; }
     public void setActive(boolean active) { isActive = active; }
 
@@ -62,12 +64,6 @@ public class ProductResponse {
     public List<ProductVariantResponse> getVariants() { return variants; }
     public void setVariants(List<ProductVariantResponse> variants) { this.variants = variants; }
 
-	public String getSlug() {
-		return slug;
-	}
-
-	public void setSlug(String slug) {
-		this.slug = slug;
-	}
-    
+    public String getSlug() { return slug; }
+    public void setSlug(String slug) { this.slug = slug; }
 }

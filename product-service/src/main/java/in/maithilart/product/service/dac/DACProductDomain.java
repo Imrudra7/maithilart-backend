@@ -49,6 +49,14 @@ public class DACProductDomain {
 		response.setType(product.getType());
 		response.setAttributes(product.getAttributes());
 		response.setImageUrl(product.getImageUrl());
+		List<String> urls = product.getImageUrls();
+		if (urls != null && !urls.isEmpty()) {
+			response.setImageUrls(urls);
+		} else if (product.getImageUrl() != null && !product.getImageUrl().isBlank()) {
+			response.setImageUrls(List.of(product.getImageUrl()));
+		} else {
+			response.setImageUrls(List.of());
+		}
 		response.setActive(product.isActive());
 		response.setCreatedAt(product.getCreatedAt());
 		response.setUpdatedAt(product.getUpdatedAt());
@@ -132,6 +140,13 @@ public class DACProductDomain {
 		product.setCategoryId(request.getCategoryId());
 		product.setMerchantId(request.getMerchantId());
 		product.setAttributes(request.getAttributes());
+		if (request.getImageUrls() != null && !request.getImageUrls().isEmpty()) {
+			product.setImageUrls(new ArrayList<>(request.getImageUrls()));
+			product.setImageUrl(request.getImageUrls().get(0));
+		} else if (request.getImageUrl() != null && !request.getImageUrl().isBlank()) {
+			product.setImageUrl(request.getImageUrl());
+			product.setImageUrls(new ArrayList<>(List.of(request.getImageUrl())));
+		}
 
 		if (product.getVariants() == null) {
 			product.setVariants(new ArrayList<>());
@@ -205,7 +220,22 @@ public class DACProductDomain {
 		product.setMerchantId(request.getMerchantId());
 		product.setType(request.getType());
 		product.setAttributes(request.getAttributes());
+		if (request.getImageUrls() != null && !request.getImageUrls().isEmpty()) {
+			product.setImageUrls(new ArrayList<>(request.getImageUrls()));
+			product.setImageUrl(request.getImageUrls().get(0));
+		} else if (request.getImageUrl() != null && !request.getImageUrl().isBlank()) {
+			product.setImageUrl(request.getImageUrl());
+			product.setImageUrls(new ArrayList<>(List.of(request.getImageUrl())));
+		}
 		product.setImageUrl(request.getImageUrl());
+		if (request.getImageUrls() != null && !request.getImageUrls().isEmpty()) {
+			product.setImageUrls(new ArrayList<>(request.getImageUrls()));
+			if (product.getImageUrl() == null || product.getImageUrl().isBlank()) {
+				product.setImageUrl(request.getImageUrls().get(0));
+			}
+		} else if (request.getImageUrl() != null && !request.getImageUrl().isBlank()) {
+			product.setImageUrls(new ArrayList<>(List.of(request.getImageUrl())));
+		}
 		product.setActive(true);
 
 		if (request.getVariants() != null) {

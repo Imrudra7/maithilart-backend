@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,13 +40,33 @@ public class ProductController {
 	@PreAuthorize("hasRole('ADMIN')")
 	@PostMapping(value = "/admin/create", consumes = { MediaType.MULTIPART_FORM_DATA_VALUE })
 	public ResponseEntity<MaithilResponse<ProductResponse>> createProduct(
-			@RequestPart("product") @Valid ProductRequest productRequest, // JSON Part
-			@RequestPart("image") MultipartFile imageFile // File Part
+			@RequestPart("product") @Valid ProductRequest productRequest,
+			@RequestPart(value = "image", required = false) MultipartFile imageFile,
+			@RequestPart(value = "images", required = false) List<MultipartFile> imageFiles
 	) throws IOException {
-		log.info("Creating Product: "+productRequest.getName());
-		String uploadedUrl = imageService.uploadImage(imageFile, "products");
-
-		productRequest.setImageUrl(uploadedUrl);
+		log.info("Creating Product: " + productRequest.getName());
+		List<String> allUrls = new ArrayList<>();
+		if (productRequest.getImageUrls() != null) {
+			for (String url : productRequest.getImageUrls()) {
+				if (url != null && !url.isBlank() && !allUrls.contains(url)) {
+					allUrls.add(url);
+				}
+			}
+		}
+		if (imageFile != null && !imageFile.isEmpty()) {
+			allUrls.add(imageService.uploadImage(imageFile, "products"));
+		}
+		if (imageFiles != null) {
+			for (MultipartFile file : imageFiles) {
+				if (file != null && !file.isEmpty()) {
+					allUrls.add(imageService.uploadImage(file, "products"));
+				}
+			}
+		}
+		if (!allUrls.isEmpty()) {
+			productRequest.setImageUrls(allUrls);
+			productRequest.setImageUrl(allUrls.get(0));
+		}
 
 		ProductResponse response = productService.createProduct(productRequest);
 
@@ -118,13 +139,32 @@ public class ProductController {
 	@PreAuthorize("hasRole('ADMIN')")
 	@PutMapping(value = "/admin/{id}", consumes = { MediaType.MULTIPART_FORM_DATA_VALUE })
 	public ResponseEntity<MaithilResponse<ProductResponse>> updateProduct(@PathVariable UUID id,
-			@RequestPart("product") @Valid ProductRequest productRequest, // JSON Part
-			@RequestPart(value = "image", required = false) MultipartFile imageFile // Image Part (Optional)
+			@RequestPart("product") @Valid ProductRequest productRequest,
+			@RequestPart(value = "image", required = false) MultipartFile imageFile,
+			@RequestPart(value = "images", required = false) List<MultipartFile> imageFiles
 	) throws Exception {
 
+		List<String> allUrls = new ArrayList<>();
+		if (productRequest.getImageUrls() != null) {
+			for (String url : productRequest.getImageUrls()) {
+				if (url != null && !url.isBlank() && !allUrls.contains(url)) {
+					allUrls.add(url);
+				}
+			}
+		}
 		if (imageFile != null && !imageFile.isEmpty()) {
-			String uploadedUrl = imageService.uploadImage(imageFile, "products");
-			productRequest.setImageUrl(uploadedUrl);
+			allUrls.add(imageService.uploadImage(imageFile, "products"));
+		}
+		if (imageFiles != null) {
+			for (MultipartFile file : imageFiles) {
+				if (file != null && !file.isEmpty()) {
+					allUrls.add(imageService.uploadImage(file, "products"));
+				}
+			}
+		}
+		if (!allUrls.isEmpty()) {
+			productRequest.setImageUrls(allUrls);
+			productRequest.setImageUrl(allUrls.get(0));
 		}
 
 		ProductResponse response = productService.updateProduct(id, productRequest);
