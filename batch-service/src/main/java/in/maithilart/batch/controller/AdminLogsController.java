@@ -38,6 +38,9 @@ public class AdminLogsController {
     @Value("${maithil.logs.dir:}")
     private String configuredLogsDir;
 
+    @Value("${maithil.logging.file-path:}")
+    private String loggingFilePath;
+
     /**
      * Resolves all log directories across the workspace:
      * 1) Explicit MAITHIL_LOGS_DIR / maithil.logs.dir (if set)
@@ -53,11 +56,20 @@ public class AdminLogsController {
             Files.createDirectories(p);
             roots.add(p);
         }
-        String envDir = System.getenv("MAITHIL_LOGS_DIR");
-        if (envDir != null && !envDir.isBlank()) {
-            Path p = Paths.get(envDir).toAbsolutePath().normalize();
-            Files.createDirectories(p);
-            roots.add(p);
+        if (loggingFilePath != null && !loggingFilePath.isBlank()) {
+            Path p = Paths.get(loggingFilePath).toAbsolutePath().normalize();
+            if (Files.isDirectory(p)) {
+                roots.add(p);
+            }
+        }
+        for (String envKey : List.of("MAITHIL_LOG_DIR", "MAITHIL_LOGS_DIR")) {
+            String envDir = System.getenv(envKey);
+            if (envDir != null && !envDir.isBlank()) {
+                Path p = Paths.get(envDir).toAbsolutePath().normalize();
+                if (Files.isDirectory(p)) {
+                    roots.add(p);
+                }
+            }
         }
 
         Path cwd = Paths.get("").toAbsolutePath().normalize();
