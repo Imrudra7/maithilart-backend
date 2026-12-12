@@ -45,7 +45,7 @@ import in.maithilart.notification.util.NotificationEventBridge;
 public class NotificationSubscriptionService {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationSubscriptionService.class);
-    private static final Duration PREF_CACHE_TTL = Duration.ofSeconds(20);
+    private static final Duration PREF_CACHE_TTL = Duration.ofMinutes(5);
     private static final String PREF_USER_KEY_PREFIX = "notif:pref:user:";
 
     @PersistenceContext
@@ -55,7 +55,8 @@ public class NotificationSubscriptionService {
             MaithilConstants.PRODUCT_CREATED,
             MaithilConstants.PRODUCT_UPDATED,
             MaithilConstants.PRODUCT_DELETED,
-            MaithilConstants.INVENTORY_LOW_STOCK_EVENT);
+            MaithilConstants.INVENTORY_LOW_STOCK_EVENT,
+            MaithilConstants.PRODUCT_REVIEW_SUBMITTED);
 
     private static final Set<String> ORDER_STATUS_TOPIC_EVENTS = Set.of(
             MaithilConstants.ORDER_STATUS_UPDATED_EVENT,

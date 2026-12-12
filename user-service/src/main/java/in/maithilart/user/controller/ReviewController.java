@@ -55,6 +55,16 @@ public class ReviewController {
         return ResponseEntity.ok(MaithilResponse.success("MY_REVIEWS_FETCHED", "Reviews fetched successfully", reviews));
     }
 
+    @GetMapping("/user/api/reviews/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<MaithilResponse<org.springframework.data.domain.Page<ReviewResponse>>> getAdminReviews(
+            @RequestParam(required = false) Integer rating,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        var results = reviewService.getAllReviewsForAdmin(rating, page, size);
+        return ResponseEntity.ok(MaithilResponse.success("ADMIN_REVIEWS_FETCHED", "Admin reviews fetched", results));
+    }
+
     @DeleteMapping("/user/api/reviews/{reviewId}")
     @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
     public ResponseEntity<MaithilResponse<Void>> deleteReview(

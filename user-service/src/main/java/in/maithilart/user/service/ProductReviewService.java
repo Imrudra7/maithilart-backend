@@ -106,6 +106,17 @@ public class ProductReviewService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public Page<ReviewResponse> getAllReviewsForAdmin(Integer rating, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        PageRequest pageable = PageRequest.of(safePage, safeSize);
+        Page<ProductReview> results = (rating != null && rating >= 1 && rating <= 5)
+                ? reviewRepository.findByRatingOrderByUpdatedAtDesc(rating, pageable)
+                : reviewRepository.findAllByOrderByUpdatedAtDesc(pageable);
+        return results.map(this::toResponse);
+    }
+
     @Transactional
     public void deleteReview(MaithilPrincipal principal, UUID reviewId, boolean isAdmin) {
         ProductReview review = reviewRepository.findById(reviewId)

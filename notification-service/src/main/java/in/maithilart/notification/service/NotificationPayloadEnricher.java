@@ -50,7 +50,8 @@ public class NotificationPayloadEnricher {
             MaithilConstants.PRODUCT_CREATED,
             MaithilConstants.PRODUCT_UPDATED,
             MaithilConstants.PRODUCT_DELETED,
-            MaithilConstants.INVENTORY_LOW_STOCK_EVENT);
+            MaithilConstants.INVENTORY_LOW_STOCK_EVENT,
+            MaithilConstants.PRODUCT_REVIEW_SUBMITTED);
 
     private final Messenger messenger;
     private final OrderClient orderClient;

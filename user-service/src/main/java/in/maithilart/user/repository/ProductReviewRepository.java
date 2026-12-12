@@ -19,6 +19,10 @@ public interface ProductReviewRepository extends JpaRepository<ProductReview, UU
 
     List<ProductReview> findByUserIdOrderByUpdatedAtDesc(UUID userId);
 
+    Page<ProductReview> findAllByOrderByUpdatedAtDesc(Pageable pageable);
+
+    Page<ProductReview> findByRatingOrderByUpdatedAtDesc(int rating, Pageable pageable);
+
     @Query("select r.rating, count(r) from ProductReview r where r.productId = :productId group by r.rating")
     List<Object[]> countRatingBreakdown(@Param("productId") UUID productId);
 }

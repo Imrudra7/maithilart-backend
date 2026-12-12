@@ -77,6 +77,7 @@ public class NotificationTemplateBootstrap {
         seedProductUpdated();
         seedProductDeleted();
         seedInventoryLowStock();
+        seedProductReviewSubmitted();
 
         log.info("MaithilHaat notification templates synchronized (active={}).", templateRepo.countByActive(true));
     }
@@ -934,6 +935,28 @@ public class NotificationTemplateBootstrap {
                 "Low Stock Alert ({{lowStockCount|1}} SKU)",
                 "{{outOfStockCount|0}} out of stock · threshold {{threshold|5}}. Tap to restock.",
                 "/admin"
+        );
+    }
+
+    private void seedProductReviewSubmitted() {
+        String key = MaithilConstants.PRODUCT_REVIEW_SUBMITTED;
+        ensureEmail(
+                key,
+                "[New {{rating|5}}★ Review] {{productName|MaithilHaat Artwork}} — by {{reviewerName|Collector}}",
+                brandEmail(
+                        "COLLECTOR REVIEW",
+                        "New {{rating|5}}★ Review Submitted",
+                        "{{reviewerName|A collector}} just rated {{productName|a MaithilHaat artwork}} {{rating|5}} out of 5 stars.",
+                        detailBox(
+                                "Artwork", "{{productName|MaithilHaat Artwork}}",
+                                "Reviewer", "{{reviewerName|Collector}}",
+                                "Rating & Title", "{{rating|5}}★ — {{title|Collector Feedback}}"
+                        ),
+                        "<p style='margin:14px 0;padding:12px 14px;background:#faf7f2;border-left:3px solid #7c2d12;border-radius:6px;font-size:13px;color:#3f2e24;'>{{comment|No written comment provided.}}</p>",
+                        "Moderate Reviews in HaatManager",
+                        "{{adminUrl}}"
+                ),
+                "New {{rating|5}}★ review on {{productName|MaithilHaat Artwork}} by {{reviewerName|Collector}}: {{title}} — {{comment}}"
         );
     }
 
