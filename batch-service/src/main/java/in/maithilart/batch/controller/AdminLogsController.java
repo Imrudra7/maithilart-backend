@@ -339,6 +339,21 @@ public class AdminLogsController {
         return ResponseEntity.ok(ApiResponse.ok(payload, "Archive created: " + archiveName));
     }
 
+    @PostMapping("/clear")
+    @Operation(summary = "Truncate a log file to exact 0 bytes in-place without deleting it")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> clearLogFile(@RequestParam String file) throws IOException {
+        Path target = resolveSafeFile(file);
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(target, StandardOpenOption.WRITE)) {
+            ch.truncate(0);
+        }
+        Map<String, Object> payload = Map.of(
+                "file", file,
+                "sizeBytes", Files.size(target),
+                "cleared", true
+        );
+        return ResponseEntity.ok(ApiResponse.ok(payload, "Log file cleared to 0 bytes"));
+    }
+
     @DeleteMapping("/files")
     @Operation(summary = "Delete a log/archive file, or truncate if actively locked")
     public ResponseEntity<ApiResponse<Map<String, Object>>> deleteOrTruncateFile(@RequestParam String file) throws IOException {
