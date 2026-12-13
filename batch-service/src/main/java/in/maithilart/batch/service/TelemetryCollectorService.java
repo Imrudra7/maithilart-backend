@@ -158,13 +158,22 @@ public class TelemetryCollectorService {
             pt.put("heapUsedMb", 0.0);
             pt.put("heapMaxMb", 0.0);
             pt.put("heapPct", 0.0);
+            pt.put("nonHeapUsedMb", 0.0);
+            pt.put("nonHeapMaxMb", 0.0);
+            pt.put("nonHeapPct", 0.0);
+            pt.put("diskTotalGb", 0.0);
+            pt.put("diskFreeGb", 0.0);
+            pt.put("diskUsedPct", 0.0);
+            pt.put("uptimeSeconds", 0L);
             pt.put("cpuPct", 0.0);
+            pt.put("systemCpuPct", 0.0);
             pt.put("threads", 0);
             pt.put("rps", 0.0);
             pt.put("avgLatencyMs", 0.0);
             pt.put("dbActive", 0);
             pt.put("dbMax", 0);
             pt.put("gcPauseMs", 0.0);
+            pt.put("healthComponents", Map.of());
             return pt;
         }
 
@@ -174,8 +183,24 @@ public class TelemetryCollectorService {
         double heapMaxMb = heapMaxBytes > 0 ? heapMaxBytes / (1024.0 * 1024.0) : 0.0;
         double heapPct = heapMaxMb > 0 ? (heapUsedMb / heapMaxMb) * 100.0 : 0.0;
 
+        double nonHeapUsedBytes = readMetricValue(baseUrl + "/actuator/metrics/jvm.memory.used?tag=area:nonheap", "VALUE");
+        double nonHeapMaxBytes = readMetricValue(baseUrl + "/actuator/metrics/jvm.memory.max?tag=area:nonheap", "VALUE");
+        double nonHeapUsedMb = nonHeapUsedBytes / (1024.0 * 1024.0);
+        double nonHeapMaxMb = nonHeapMaxBytes > 0 ? nonHeapMaxBytes / (1024.0 * 1024.0) : 0.0;
+        double nonHeapPct = nonHeapMaxMb > 0 ? (nonHeapUsedMb / nonHeapMaxMb) * 100.0 : 0.0;
+
+        double diskTotalBytes = readMetricValue(baseUrl + "/actuator/metrics/disk.total", "VALUE");
+        double diskFreeBytes = readMetricValue(baseUrl + "/actuator/metrics/disk.free", "VALUE");
+        double diskTotalGb = diskTotalBytes > 0 ? diskTotalBytes / (1024.0 * 1024.0 * 1024.0) : 0.0;
+        double diskFreeGb = diskFreeBytes > 0 ? diskFreeBytes / (1024.0 * 1024.0 * 1024.0) : 0.0;
+        double diskUsedPct = diskTotalGb > 0 ? ((diskTotalGb - diskFreeGb) / diskTotalGb) * 100.0 : 0.0;
+
+        long uptimeSeconds = (long) readMetricValue(baseUrl + "/actuator/metrics/process.uptime", "VALUE");
+
         double cpuRatio = readMetricValue(baseUrl + "/actuator/metrics/process.cpu.usage", "VALUE");
         double cpuPct = cpuRatio >= 0 ? cpuRatio * 100.0 : 0.0;
+        double sysCpuRatio = readMetricValue(baseUrl + "/actuator/metrics/system.cpu.usage", "VALUE");
+        double systemCpuPct = sysCpuRatio >= 0 ? sysCpuRatio * 100.0 : 0.0;
 
         int threads = (int) readMetricValue(baseUrl + "/actuator/metrics/jvm.threads.live", "VALUE");
 
@@ -200,13 +225,29 @@ public class TelemetryCollectorService {
         pt.put("heapUsedMb", round1(heapUsedMb));
         pt.put("heapMaxMb", round1(heapMaxMb));
         pt.put("heapPct", round1(heapPct));
+        pt.put("nonHeapUsedMb", round1(nonHeapUsedMb));
+        pt.put("nonHeapMaxMb", round1(nonHeapMaxMb));
+        pt.put("nonHeapPct", round1(nonHeapPct));
+        pt.put("diskTotalGb", round2(diskTotalGb));
+        pt.put("diskFreeGb", round2(diskFreeGb));
+        pt.put("diskUsedPct", round1(diskUsedPct));
+        pt.put("uptimeSeconds", Math.max(0L, uptimeSeconds));
         pt.put("cpuPct", round1(cpuPct));
+        pt.put("systemCpuPct", round1(systemCpuPct));
         pt.put("threads", threads);
         pt.put("rps", round2(rps));
         pt.put("avgLatencyMs", round2(avgLatencyMs));
         pt.put("dbActive", Math.max(0, dbActive));
         pt.put("dbMax", Math.max(0, dbMax));
         pt.put("gcPauseMs", round2(gcAvgMs));
+
+        Map<String, String> components = new LinkedHashMap<>();
+        JsonNode compNode = healthNode.path("components");
+        if (compNode.isObject()) {
+            compNode.fields().forEachRemaining(e ->
+                    components.put(e.getKey(), e.getValue().path("status").asText("UNKNOWN")));
+        }
+        pt.put("healthComponents", components);
         return pt;
     }
 
@@ -261,9 +302,45 @@ public class TelemetryCollectorService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("summary", latestFleet);
+        result.put("host", readHostStats());
         result.put("services", services);
         result.put("series", series);
         return result;
+    }
+
+    private Map<String, Object> readHostStats() {
+        Map<String, Object> host = new LinkedHashMap<>();
+        try {
+            java.lang.management.OperatingSystemMXBean os =
+                    java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            host.put("cpuCores", os.getAvailableProcessors());
+            if (os instanceof com.sun.management.OperatingSystemMXBean sunOs) {
+                double totalRamGb = sunOs.getTotalMemorySize() / (1024.0 * 1024.0 * 1024.0);
+                double freeRamGb = sunOs.getFreeMemorySize() / (1024.0 * 1024.0 * 1024.0);
+                double usedRamGb = Math.max(0.0, totalRamGb - freeRamGb);
+                double ramUsedPct = totalRamGb > 0 ? (usedRamGb / totalRamGb) * 100.0 : 0.0;
+                double sysCpu = sunOs.getCpuLoad();
+                host.put("totalRamGb", round2(totalRamGb));
+                host.put("usedRamGb", round2(usedRamGb));
+                host.put("freeRamGb", round2(freeRamGb));
+                host.put("ramUsedPct", round1(ramUsedPct));
+                host.put("systemCpuPct", sysCpu >= 0 ? round1(sysCpu * 100.0) : 0.0);
+            }
+            java.io.File root = new java.io.File("/");
+            if (!root.exists()) {
+                root = new java.io.File(".");
+            }
+            double diskTotalGb = root.getTotalSpace() / (1024.0 * 1024.0 * 1024.0);
+            double diskFreeGb = root.getUsableSpace() / (1024.0 * 1024.0 * 1024.0);
+            double diskUsedGb = Math.max(0.0, diskTotalGb - diskFreeGb);
+            double diskUsedPct = diskTotalGb > 0 ? (diskUsedGb / diskTotalGb) * 100.0 : 0.0;
+            host.put("diskTotalGb", round2(diskTotalGb));
+            host.put("diskUsedGb", round2(diskUsedGb));
+            host.put("diskFreeGb", round2(diskFreeGb));
+            host.put("diskUsedPct", round1(diskUsedPct));
+        } catch (Exception ignored) {
+        }
+        return host;
     }
 
     public Map<String, Object> getServiceTelemetry(String serviceName, int windowMinutes) {
