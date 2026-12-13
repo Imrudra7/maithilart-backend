@@ -20,10 +20,22 @@ if [[ ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+  line="${raw_line%$'\r'}"
+  [[ -z "${line//[[:space:]]/}" || "${line#\#}" != "$line" ]] && continue
+  if [[ "$line" == *=* ]]; then
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key// /}"
+    # Strip matching surrounding single or double quotes if present
+    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    fi
+    export "$key=$val"
+  fi
+done < "$ENV_FILE"
 
 # Ensure every service writes rotating logs into the unified logs/ folder for HaatManager (/admin/logs)
 export MAITHIL_LOG_DIR="$LOGS_DIR"
