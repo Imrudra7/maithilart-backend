@@ -79,8 +79,8 @@ start_service() {
     -Xms32m \
     -Xmx"$xmx" \
     -XX:+UseSerialGC \
-    -XX:MaxMetaspaceSize=96m \
-    -XX:ReservedCodeCacheSize=40m \
+    -XX:MaxMetaspaceSize=160m \
+    -XX:ReservedCodeCacheSize=48m \
     -Xss256k \
     -Dspring.profiles.active="$PROFILE" \
     -Dmaithil.logging.file-path="$LOGS_DIR" \
