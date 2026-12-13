@@ -74,12 +74,14 @@ start_service() {
   fi
 
   local out_log="$LOGS_DIR/${svc}-stdout.log"
-  echo "[start-all] Starting $svc on :$port (-Xmx$xmx, profile=$PROFILE)..."
+  echo "[start-all] Starting $svc on :$port (-Xmx$xmx, SerialGC, profile=$PROFILE)..."
   nohup java \
-    -Xms64m \
+    -Xms32m \
     -Xmx"$xmx" \
-    -XX:+UseG1GC \
-    -XX:MaxGCPauseMillis=100 \
+    -XX:+UseSerialGC \
+    -XX:MaxMetaspaceSize=96m \
+    -XX:ReservedCodeCacheSize=40m \
+    -Xss256k \
     -Dspring.profiles.active="$PROFILE" \
     -Dmaithil.logging.file-path="$LOGS_DIR" \
     -jar "$jar" > "$out_log" 2>&1 &
@@ -90,7 +92,7 @@ start_service() {
 wait_health() {
   local svc="$1"
   local port="$2"
-  local retries="${3:-35}"
+  local retries="${3:-60}"
   for ((i = 1; i <= retries; i++)); do
     if curl -fsS "http://127.0.0.1:$port/actuator/health" >/dev/null 2>&1; then
       echo "[start-all] $svc UP on :$port"
@@ -103,26 +105,35 @@ wait_health() {
 }
 
 # Wave 1: Core identity & catalog
-start_service "auth-service"         8082 192m
-start_service "user-service"         8084 192m
-start_service "product-service"      8085 192m
-start_service "inventory-service"    8089 192m
-sleep 4
+start_service "auth-service"         8082 112m
+start_service "user-service"         8084 112m
+start_service "product-service"      8085 112m
+start_service "inventory-service"    8089 112m
+echo "[start-all] Waiting for Wave 1 health checks before starting Wave 2..."
+wait_health "auth-service"      8082 60
+wait_health "user-service"      8084 45
+wait_health "product-service"   8085 45
+wait_health "inventory-service" 8089 45
 
 # Wave 2: Commerce, async & notifications
-start_service "cart-service"         8086 192m
-start_service "order-service"        8087 224m
-start_service "payment-service"      8088 192m
-start_service "notification-service" 8090 192m
-start_service "maithil-eventbus"     8091 192m
-sleep 4
+start_service "cart-service"         8086 112m
+start_service "order-service"        8087 144m
+start_service "payment-service"      8088 112m
+start_service "notification-service" 8090 112m
+start_service "maithil-eventbus"     8091 112m
+echo "[start-all] Waiting for Wave 2 health checks before starting Wave 3..."
+wait_health "cart-service"         8086 60
+wait_health "order-service"        8087 60
+wait_health "payment-service"      8088 45
+wait_health "notification-service" 8090 45
+wait_health "maithil-eventbus"     8091 45
 
 # Wave 3: Batch/Telemetry & API Gateway (last so upstreams are warm)
-start_service "batch-service"        9000 256m
-start_service "api-gateway"          8083 256m
+start_service "batch-service"        9000 160m
+start_service "api-gateway"          8083 160m
 
-echo "[start-all] Waiting for core health checks..."
-wait_health "api-gateway"   8083 40
-wait_health "batch-service" 9000 30
+echo "[start-all] Waiting for Wave 3 health checks..."
+wait_health "api-gateway"   8083 60
+wait_health "batch-service" 9000 60
 
 echo "[start-all] Done! Run ./mobile-deploy/status.sh to inspect all 11 services."
