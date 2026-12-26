@@ -160,8 +160,8 @@ public class AdminCloudController {
             String since = Instant.now().minus(24, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString();
             String until = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
             String query = "query { viewer { zones(filter: {zoneTag: \"" + cfZoneId
-                    + "\"}) { httpRequests1hGroups(limit: 24, filter: {datetime_geq: \"" + since
-                    + "\", datetime_lt: \"" + until + "\"}) { sum { requests cachedRequests bytes cachedBytes threats } } } } }";
+                    + "\"}) { httpRequests1hGroups(limit: 24, orderBy: [datetime_ASC], filter: {datetime_geq: \"" + since
+                    + "\", datetime_lt: \"" + until + "\"}) { dimensions { datetime } uniq { uniques } sum { requests cachedRequests bytes pageViews threats } } } } }";
 
             String body = objectMapper.writeValueAsString(Map.of("query", query));
             HttpRequest req = HttpRequest.newBuilder()
@@ -176,20 +176,38 @@ public class AdminCloudController {
             if (resp.statusCode() >= 200 && resp.statusCode() < 300 && resp.body() != null) {
                 JsonNode root = objectMapper.readTree(resp.body());
                 JsonNode groups = root.path("data").path("viewer").path("zones").path(0).path("httpRequests1hGroups");
-                long requests = 0, cached = 0, bytes = 0, threats = 0;
+                long requests = 0, cached = 0, bytes = 0, threats = 0, uniques = 0, pageViews = 0;
+                java.util.List<Map<String, Object>> hourlySeries = new java.util.ArrayList<>();
                 if (groups.isArray()) {
                     for (JsonNode g : groups) {
                         JsonNode sum = g.path("sum");
-                        requests += sum.path("requests").asLong(0);
-                        cached += sum.path("cachedRequests").asLong(0);
+                        long r = sum.path("requests").asLong(0);
+                        long c = sum.path("cachedRequests").asLong(0);
+                        long t = sum.path("threats").asLong(0);
+                        requests += r;
+                        cached += c;
                         bytes += sum.path("bytes").asLong(0);
-                        threats += sum.path("threats").asLong(0);
+                        threats += t;
+                        pageViews += sum.path("pageViews").asLong(0);
+                        uniques += g.path("uniq").path("uniques").asLong(0);
+
+                        Map<String, Object> pt = new LinkedHashMap<>();
+                        pt.put("time", g.path("dimensions").path("datetime").asText(""));
+                        pt.put("requests", r);
+                        pt.put("cached", c);
+                        pt.put("threats", t);
+                        hourlySeries.add(pt);
                     }
                 }
+                double cacheHitPct = requests > 0 ? Math.round((cached * 1000.0) / requests) / 10.0 : 0.0;
                 res.put("requests24h", requests);
                 res.put("cachedRequests24h", cached);
+                res.put("cacheHitRatioPct", cacheHitPct);
+                res.put("uniqueVisitors24h", uniques);
+                res.put("pageViews24h", pageViews);
                 res.put("bandwidthMb24h", Math.round((bytes / (1024.0 * 1024.0)) * 100.0) / 100.0);
                 res.put("threatsBlocked24h", threats);
+                res.put("hourlySeries", hourlySeries);
             }
         } catch (Exception ex) {
             res.put("error", ex.getMessage());
