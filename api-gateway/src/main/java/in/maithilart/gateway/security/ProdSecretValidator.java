@@ -32,6 +32,8 @@ public class ProdSecretValidator implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        log.info("MaithilArt API Gateway security check active (profiles={})",
+                Arrays.toString(environment.getActiveProfiles()));
         boolean isProd = Arrays.stream(environment.getActiveProfiles())
                 .anyMatch(p -> "prod".equalsIgnoreCase(p));
 
