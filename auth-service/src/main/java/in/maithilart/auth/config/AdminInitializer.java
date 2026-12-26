@@ -50,7 +50,7 @@ public class AdminInitializer implements CommandLineRunner {
             admin.setAccountLocked(false);
             
             // 3. Roles: ADMIN aur USER dono de do (Safe side ke liye)
-            admin.setRoles(Set.of(Role.ADMIN, Role.USER));
+            admin.setRoles(new java.util.HashSet<>(Set.of(Role.ADMIN, Role.USER)));
 
             userRepository.save(admin);
             

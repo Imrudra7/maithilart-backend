@@ -18,7 +18,7 @@ public class UserMapper {
         user.setEmail(request.getEmail());
         user.setFullName(request.getFullName());
         user.setPassword(hashedPassword);
-        user.setRoles(Set.of(Role.USER));
+        user.setRoles(new java.util.HashSet<>(Set.of(Role.USER)));
         user.setEnabled(true);
         user.setTermsAcceptedAt(Instant.now());
         return user;

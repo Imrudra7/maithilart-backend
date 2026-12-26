@@ -60,7 +60,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 		user.setAccountLocked(false);
 		user.setFailedLoginAttempts(0);
 		user.setTermsAcceptedAt(Instant.now());
-		user.setRoles(Set.of(Role.ADMIN, Role.USER));
+		user.setRoles(new java.util.HashSet<>(Set.of(Role.ADMIN, Role.USER)));
 		return toResponse(userRepository.save(user));
 	}
 
