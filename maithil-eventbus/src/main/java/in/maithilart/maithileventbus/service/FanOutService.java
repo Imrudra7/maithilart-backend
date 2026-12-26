@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import in.maithilart.common.event.wakeup.MaithilEventWakeupPublisher;
 import in.maithilart.maithileventbus.entity.CommunicatorEvent;
 import in.maithilart.maithileventbus.entity.CommunicatorSubscription;
 import in.maithilart.maithileventbus.repository.CommunicatorDeliveryRepository;
@@ -30,6 +31,8 @@ public class FanOutService {
     private final CommunicatorSubscriptionRepository subscriptionRepo;
     private final CommunicatorDeliveryRepository deliveryRepo;
     private final Executor dbReadExecutor;
+    @Autowired(required = false)
+    private MaithilEventWakeupPublisher wakeupPublisher;
 
     public FanOutService(
             CommunicatorEventRepository eventRepo,
@@ -81,6 +84,9 @@ public class FanOutService {
             event.setStatus("DISPATCHED");
         }
         eventRepo.saveAll(events);
+        if (wakeupPublisher != null) {
+            wakeupPublisher.notifyDeliveryReady("ALL");
+        }
     }
 
     private Map<String, List<CommunicatorSubscription>> prefetchSubscriptions(List<String> distinctTypes) {

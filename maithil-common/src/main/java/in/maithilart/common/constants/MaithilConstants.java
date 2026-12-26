@@ -170,7 +170,7 @@ public final class MaithilConstants {
 			  AND d.next_retry_at <= now()
 			ORDER BY d.created_at ASC
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED
+			FOR UPDATE OF d SKIP LOCKED
 			""";
 	public static final String POLL_PENDING_NOTIFICATION_DELIVERY_QUERY = """
 			 SELECT
@@ -189,7 +189,7 @@ public final class MaithilConstants {
 			  AND d.next_retry_at <= ?
 			ORDER BY d.created_at ASC
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED
+			FOR UPDATE OF d SKIP LOCKED
 			            """;
 
 	public static final String MARK_DELIVERY_IN_PROGRESS_QUERY = """
@@ -202,6 +202,9 @@ public final class MaithilConstants {
 			SET status = 'IN_PROGRESS', last_attempted_at = ?
 			WHERE delivery_id = ?
 			""";
+
+	public static final String EVENT_PUBLISH_WAKEUP_CHANNEL = "maithil:events:publish";
+	public static final String EVENT_DELIVERY_WAKEUP_CHANNEL = "maithil:events:delivery";
 	public static final String MARK_DELIVERY_SUCCESS_QUERY = """
 			UPDATE communicator.delivery
 			SET status = 'SUCCESS', processed_at = ?, error_message = NULL

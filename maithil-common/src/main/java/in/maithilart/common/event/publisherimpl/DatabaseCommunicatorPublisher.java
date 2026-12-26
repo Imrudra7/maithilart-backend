@@ -5,18 +5,22 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.db.DatabaseExecutor;
 import in.maithilart.common.dto.MaithilEventMessage;
 import in.maithilart.common.event.publisher.MaithilEventPublisher;
 import in.maithilart.common.event.util.Messenger;
+import in.maithilart.common.event.wakeup.MaithilEventWakeupPublisher;
 
 public class DatabaseCommunicatorPublisher implements MaithilEventPublisher {
 	private static final Logger log = LoggerFactory.getLogger(DatabaseCommunicatorPublisher.class);
 
 	private final DatabaseExecutor databaseExecutor;
 	private final Messenger messenger;
+	@Autowired(required = false)
+	private MaithilEventWakeupPublisher wakeupPublisher;
 
 	public DatabaseCommunicatorPublisher(DatabaseExecutor databaseExecutor, Messenger messenger) {
 
@@ -52,6 +56,9 @@ public class DatabaseCommunicatorPublisher implements MaithilEventPublisher {
 				correlationId, // correlation_id
 				event.getStatus(), // status
 				Timestamp.from(event.getOccurredAt())); // created_at
+		if (wakeupPublisher != null) {
+			wakeupPublisher.notifyEventPublished(event.getEventType());
+		}
 		} catch (Exception e) {
 		    log.error("❌ FAILED TO PUBLISH EVENT", e);
 		    throw e;

@@ -2,3 +2,4 @@ in.maithilart.common.logging.MaithilLoggingAutoConfiguration
 in.maithilart.common.concurrency.MaithilConcurrencyAutoConfiguration
 in.maithilart.common.grpc.config.MaithilGrpcAutoConfiguration
 in.maithilart.common.storage.MaithilR2AutoConfiguration
+in.maithilart.common.event.wakeup.MaithilEventWakeupAutoConfiguration

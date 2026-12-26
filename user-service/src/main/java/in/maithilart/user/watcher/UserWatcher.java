@@ -8,7 +8,10 @@ import java.util.concurrent.Executor;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
+
+import in.maithilart.common.event.wakeup.MaithilDeliveryWakeupEvent;
 import org.springframework.stereotype.Service;
 
 import in.maithilart.common.concurrency.MaithilAsyncUtils;
@@ -46,8 +49,13 @@ public class UserWatcher {
 		this.dbWorkerExecutor = dbWorkerExecutor != null ? dbWorkerExecutor : Runnable::run;
 	}
 
-	@Scheduled(fixedDelay = 5000)
-	public void poll() {
+	@EventListener
+	public void onWakeup(MaithilDeliveryWakeupEvent ignored) {
+		poll();
+	}
+
+	@Scheduled(fixedDelay = 30000)
+	public synchronized void poll() {
 		List<DeliveryRecord> deliveries = eventPoller
 				.pollPendingDeliveries(microserviceNameProvider.getMicroservicename(), 50);
 		if (deliveries == null || deliveries.isEmpty()) {

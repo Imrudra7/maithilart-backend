@@ -3,7 +3,10 @@ package in.maithilart.payment.watcher;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
+
+import in.maithilart.common.event.wakeup.MaithilDeliveryWakeupEvent;
 import org.springframework.stereotype.Service;
 
 import in.maithilart.common.constants.MaithilConstants;
@@ -26,8 +29,13 @@ public class PaymentWatcher {
 		this.messenger = messenger;
 	}
 
-	@Scheduled(fixedDelay = 5000)
-	public void poll() {
+	@EventListener
+	public void onWakeup(MaithilDeliveryWakeupEvent ignored) {
+		poll();
+	}
+
+	@Scheduled(fixedDelay = 30000)
+	public synchronized void poll() {
 		System.out.println(microserviceNameProvider.getMicroservicename() + " Watching 👀⌚⌚⌚");
 		List<DeliveryRecord> deliveries = eventPoller
 				.pollPendingDeliveries(microserviceNameProvider.getMicroservicename(), 50);

@@ -7,7 +7,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
+
+import in.maithilart.common.event.wakeup.MaithilDeliveryWakeupEvent;
 import org.springframework.stereotype.Service;
 
 import in.maithilart.common.concurrency.MaithilAsyncUtils;
@@ -39,8 +42,13 @@ public class NotificationDeliveryWatcher {
 		this.httpIoExecutor = httpIoExecutor != null ? httpIoExecutor : Runnable::run;
 	}
 
-	@Scheduled(fixedDelay = 5000)
-	public void poll() {
+	@EventListener
+	public void onWakeup(MaithilDeliveryWakeupEvent ignored) {
+		poll();
+	}
+
+	@Scheduled(fixedDelay = 30000)
+	public synchronized void poll() {
 		List<NotificationDeliveryRecord> deliveries = eventPoller.pollPendingNotificationDeliveries(50);
 		if (deliveries == null || deliveries.isEmpty()) {
 			return;
