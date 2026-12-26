@@ -36,6 +36,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 
 import in.maithilart.auth.config.AuthCookieProperties;
+import in.maithilart.auth.service.TurnstileService;
 
 @RestController
 @RequestMapping("/auth")
@@ -47,20 +48,26 @@ public class AuthController {
 	private final AuthCookieProperties authCookieProperties;
 	private final PasswordResetService passwordResetService;
 	private final OAuthService oauthService;
+	private final TurnstileService turnstileService;
 
 	public AuthController(IAuthService authService, IUserService userService,
 			AuthCookieProperties authCookieProperties, PasswordResetService passwordResetService,
-			OAuthService oauthService) {
+			OAuthService oauthService, TurnstileService turnstileService) {
 		this.authService = authService;
 		this.userService = userService;
 		this.authCookieProperties = authCookieProperties;
 		this.passwordResetService = passwordResetService;
 		this.oauthService = oauthService;
+		this.turnstileService = turnstileService;
 	}
 
 	@PublishMaithilEvent(eventType = MaithilConstants.USER_CREATED, entityType = "USER", entityIdField = "userId")
 	@PostMapping("/register")
-	public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+	public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
+		if (!turnstileService.verify(request.getTurnstileToken(), null)) {
+			return ResponseEntity.badRequest().body(Map.of("error", "TURNSTILE_FAILED", "message",
+					"Bot verification failed. Please complete the Turnstile check."));
+		}
 
 		RegisterResponse response = authService.register(request);
 		return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -79,6 +86,10 @@ public class AuthController {
 
 	private ResponseEntity<?> internalLogin(LoginRequest request, String requiredRole) {
 		log.debug("Processing login for role={}", requiredRole);
+		if (!turnstileService.verify(request.getTurnstileToken(), null)) {
+			return ResponseEntity.badRequest().body(Map.of("error", "TURNSTILE_FAILED", "message",
+					"Bot verification failed. Please complete the Turnstile check."));
+		}
 
 		LoginResponse response = authService.login(request);
 		log.debug("Login roles resolved for role={}", requiredRole);

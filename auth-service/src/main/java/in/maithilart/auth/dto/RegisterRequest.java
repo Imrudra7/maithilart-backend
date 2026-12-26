@@ -26,6 +26,8 @@ public class RegisterRequest {
     )
     private String phone;
 
+    private String turnstileToken;
+
 	public String getEmail() {
 		return email;
 	}
@@ -56,6 +58,14 @@ public class RegisterRequest {
 
 	public void setTermsAccepted(boolean termsAccepted) {
 		this.termsAccepted = termsAccepted;
+	}
+
+	public String getTurnstileToken() {
+		return turnstileToken;
+	}
+
+	public void setTurnstileToken(String turnstileToken) {
+		this.turnstileToken = turnstileToken;
 	}
 
 	public String getPhone() {
