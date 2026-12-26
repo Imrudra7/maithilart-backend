@@ -25,7 +25,6 @@ import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.CurrentUserProvider;
 import in.maithilart.common.dto.MaithilResponse;
 import in.maithilart.common.security.MaithilPrincipal;
-import in.maithilart.payment.client.CartClient;
 import in.maithilart.payment.client.OrderClient;
 import in.maithilart.payment.client.dto.OrderResponse;
 import in.maithilart.payment.dto.CreatePaymentRequest;
@@ -43,7 +42,6 @@ class PaymentGatewaySwitchAndCodTest {
 
     private PaymentTransactionRepository paymentTransactionRepository;
     private OrderClient orderClient;
-    private CartClient cartClient;
     private UpiGatewayService upiGatewayService;
     private PaymentEventBridge paymentEventBridge;
     private PaymentService paymentService;
@@ -56,7 +54,6 @@ class PaymentGatewaySwitchAndCodTest {
     void setUp() {
         paymentTransactionRepository = mock(PaymentTransactionRepository.class);
         orderClient = mock(OrderClient.class);
-        cartClient = mock(CartClient.class);
         upiGatewayService = mock(UpiGatewayService.class);
         paymentEventBridge = mock(PaymentEventBridge.class);
         RazorpayKeyProvider keyProvider = mock(RazorpayKeyProvider.class);
@@ -72,7 +69,6 @@ class PaymentGatewaySwitchAndCodTest {
         paymentService = new PaymentService(
                 paymentTransactionRepository,
                 orderClient,
-                cartClient,
                 mock(RazorpayClient.class),
                 keyProvider,
                 mock(PaymentEventMetadataProvider.class),
@@ -142,7 +138,6 @@ class PaymentGatewaySwitchAndCodTest {
         assertEquals("COD", response.getGateway());
         assertEquals("COD_CONFIRMED", response.getStatus());
         verify(orderClient).updateOrderStatus(orderId, String.valueOf(MaithilConstants.ORDER_CONFIRMED), "COD_PENDING");
-        verify(cartClient).clearCart(userId.toString());
     }
 
     @Test

@@ -1,9 +1,12 @@
 package in.maithilart.cart.watcher;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.EventListener;
@@ -23,6 +26,8 @@ import in.maithilart.common.exception.MaithilException;
 
 @Service
 public class CartWatcher {
+
+	private static final Logger log = LoggerFactory.getLogger(CartWatcher.class);
 
 	private final MaithilEventPoller eventPoller;
 	private final MicroserviceNameProvider microserviceNameProvider;
@@ -73,40 +78,104 @@ public class CartWatcher {
 
 		switch (delivery.getEventType()) {
 
-		case MaithilConstants.PAYMENT_SUCCESS -> handlePaymentSuccess(delivery);
+		case MaithilConstants.PAYMENT_SUCCESS -> clearCartForConfirmedEvent(delivery);
 
-		case MaithilConstants.ORDER_CANCELLED -> handleOrderCancelled(delivery);
+		case MaithilConstants.ORDER_STATUS_UPDATED_EVENT -> handleOrderStatusUpdated(delivery);
 
-		case MaithilConstants.ORDER_CREATED -> handleOrderCreated(delivery);
+		case MaithilConstants.ORDER_CANCELLED -> {
+			// Cart remains preserved on order cancellation so user can retry checkout
+		}
+
+		case MaithilConstants.ORDER_CREATED -> {
+			// Cart is cleared only upon payment/COD confirmation, not on pending order creation
+		}
 
 		default -> throw new IllegalArgumentException("Unsupported Event : " + delivery.getEventType());
 		}
 	}
 
-	private Object handleOrderCreated(DeliveryRecord delivery) {
-		// TODO Auto-generated method stub
-		return null;
-	}
-
-	private Object handleOrderCancelled(DeliveryRecord delivery) {
-		// TODO Auto-generated method stub
-		return null;
-	}
-
-	private void handlePaymentSuccess(DeliveryRecord delivery) {
-
-		String payload = delivery.getPayload();
-
-		Map<String, Object> data = messenger.unpack(payload);
-
-		String userId = (String) data.get("userId");
-		try {
-			cartService.clearCart(userId);
-		} catch (Exception e) {
-			e.printStackTrace();
-			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_CLEAR_FAIL_MESSAGE);
-
+	private void handleOrderStatusUpdated(DeliveryRecord delivery) {
+		Map<String, Object> data = unpackMap(delivery.getPayload());
+		Object statusObj = data != null ? data.get("status") : null;
+		String status = statusObj != null ? statusObj.toString().trim().toUpperCase() : "";
+		if (!String.valueOf(MaithilConstants.ORDER_CONFIRMED).equalsIgnoreCase(status)) {
+			return;
 		}
-		System.out.println("Cart with UserId:"+userId+" got cleared!!");
+		clearCartWithData(delivery, data);
+	}
+
+	private void clearCartForConfirmedEvent(DeliveryRecord delivery) {
+		Map<String, Object> data = unpackMap(delivery.getPayload());
+		clearCartWithData(delivery, data);
+	}
+
+	private void clearCartWithData(DeliveryRecord delivery, Map<String, Object> data) {
+		String userId = extractUserId(data, delivery);
+		if (userId == null || userId.isBlank()) {
+			log.warn("Skipping async cart clear for deliveryId={} eventType={}: missing userId",
+					delivery.getDeliveryId(), delivery.getEventType());
+			return;
+		}
+
+		Instant cutoff = extractCutoff(data, delivery);
+		try {
+			cartService.clearCartBefore(userId, cutoff);
+			log.info("Async cart cleared for userId={} via eventType={} (cutoff={})",
+					userId, delivery.getEventType(), cutoff);
+		} catch (Exception ex) {
+			log.error("Async cart clear failed for userId={} eventType={}: {}",
+					userId, delivery.getEventType(), ex.getMessage(), ex);
+			throw new MaithilException(MaithilConstants.FAILED_STATUS, MaithilConstants.CART_CLEAR_FAIL_MESSAGE);
+		}
+	}
+
+	private String extractUserId(Map<String, Object> data, DeliveryRecord delivery) {
+		Object raw = data != null ? data.get("userId") : null;
+		if (raw != null && !raw.toString().isBlank()) {
+			return raw.toString().trim();
+		}
+		Map<String, Object> meta = unpackMap(delivery.getMetadata());
+		Object metaUser = meta != null ? meta.get("userId") : null;
+		return metaUser != null && !metaUser.toString().isBlank() ? metaUser.toString().trim() : null;
+	}
+
+	private Instant extractCutoff(Map<String, Object> data, DeliveryRecord delivery) {
+		if (data != null) {
+			Instant parsed = parseInstant(data.get("updatedAt"));
+			if (parsed != null) {
+				return parsed;
+			}
+			parsed = parseInstant(data.get("createdAt"));
+			if (parsed != null) {
+				return parsed;
+			}
+		}
+		return delivery.getCreatedAt();
+	}
+
+	private Instant parseInstant(Object value) {
+		if (value == null) {
+			return null;
+		}
+		if (value instanceof Instant instant) {
+			return instant;
+		}
+		try {
+			return Instant.parse(value.toString().trim());
+		} catch (Exception ignored) {
+			return null;
+		}
+	}
+
+	private Map<String, Object> unpackMap(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			return messenger.unpack(json);
+		} catch (Exception ex) {
+			log.debug("Could not unpack JSON map: {}", ex.getMessage());
+			return null;
+		}
 	}
 }

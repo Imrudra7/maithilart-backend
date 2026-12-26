@@ -31,7 +31,6 @@ import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.context.provider.CurrentUserProvider;
 import in.maithilart.common.exception.MaithilException;
 import in.maithilart.common.security.MaithilPrincipal;
-import in.maithilart.payment.client.CartClient;
 import in.maithilart.payment.client.OrderClient;
 import in.maithilart.payment.client.dto.OrderResponse;
 import in.maithilart.payment.dto.CreatePaymentRequest;
@@ -67,8 +66,6 @@ public class PaymentService implements IPaymentService {
 
 	private final OrderClient orderClient;
 
-	private final CartClient cartClient;
-
 	private final RazorpayClient razorpayClient;
 
 	private final RazorpayKeyProvider razorpayKeyProvider;
@@ -83,14 +80,13 @@ public class PaymentService implements IPaymentService {
 	private final PaymentEventBridge paymentEventBridge;
 
 	public PaymentService(PaymentTransactionRepository paymentTransactionRepository, OrderClient orderClient,
-			CartClient cartClient, RazorpayClient razorpayClient, RazorpayKeyProvider razorpayKeyProvider,
+			RazorpayClient razorpayClient, RazorpayKeyProvider razorpayKeyProvider,
 			PaymentEventMetadataProvider eventMetadataProvider, CurrentUserProvider currentUserProvider,
 			ObjectMapper objectMapper, UpiGatewayService upiGatewayService,
 			PaymentEventBridge paymentEventBridge) {
 
 		this.paymentTransactionRepository = paymentTransactionRepository;
 		this.orderClient = orderClient;
-		this.cartClient = cartClient;
 		this.razorpayClient = razorpayClient;
 		this.razorpayKeyProvider = razorpayKeyProvider;
 		this.eventMetadataProvider = eventMetadataProvider;
@@ -275,12 +271,6 @@ public class PaymentService implements IPaymentService {
 		payment = paymentTransactionRepository.save(payment);
 
 		orderClient.updateOrderStatus(order.getOrderId(), String.valueOf(MaithilConstants.ORDER_CONFIRMED), "COD_PENDING");
-
-		try {
-			cartClient.clearCart(userId);
-		} catch (Exception ex) {
-			log.warn("Failed clearing cart after COD confirmation for userId={}: {}", userId, ex.getMessage());
-		}
 
 		return map(payment);
 	}
@@ -749,13 +739,6 @@ public class PaymentService implements IPaymentService {
 				payment.getOrderId(),
 				String.valueOf(MaithilConstants.ORDER_CONFIRMED),
 				MaithilConstants.PAYMENT_SUCCESS);
-
-		try {
-			cartClient.clearCart(payment.getUserId().toString());
-		} catch (Exception ex) {
-			log.warn("Failed clearing cart after payment success for userId={}: {}",
-					payment.getUserId(), ex.getMessage());
-		}
 
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		if (principal != null) {

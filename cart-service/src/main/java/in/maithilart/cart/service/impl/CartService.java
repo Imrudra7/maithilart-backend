@@ -1,6 +1,7 @@
 package in.maithilart.cart.service.impl;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -347,6 +348,12 @@ public class CartService implements ICartService {
 	@Transactional
 	@Override
 	public CartResponse clearCart(String userId) {
+		return clearCartBefore(userId, null);
+	}
+
+	@Transactional
+	@Override
+	public CartResponse clearCartBefore(String userId, Instant cutoff) {
 
 		acquireUserCartLock(userId);
 
@@ -355,7 +362,12 @@ public class CartService implements ICartService {
 			return emptyCartResponse(null, MaithilConstants.CART_STATUS_ACTIVE);
 		}
 
-		cartItemRepository.deleteByCartId(cartOpt.get().getCartId());
+		UUID cartId = cartOpt.get().getCartId();
+		if (cutoff == null) {
+			cartItemRepository.deleteByCartId(cartId);
+		} else {
+			cartItemRepository.deleteByCartIdBefore(cartId, cutoff);
+		}
 
 		return getCart(userId);
 	}

@@ -1,10 +1,12 @@
 package in.maithilart.cart.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -26,6 +28,10 @@ public interface CartItemRepository extends JpaRepository<CartItem, UUID> {
 			@Param("status") String status);
 
 	void deleteByCartId(UUID cartId);
+
+	@Modifying
+	@Query("DELETE FROM CartItem ci WHERE ci.cartId = :cartId AND ci.createdAt <= :cutoff")
+	int deleteByCartIdBefore(@Param("cartId") UUID cartId, @Param("cutoff") Instant cutoff);
 
 	void deleteByCartIdAndProductIdAndVariantId(UUID cartId, UUID productId, UUID variantId);
 

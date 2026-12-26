@@ -7,7 +7,6 @@ import in.maithilart.common.batch.BatchParamHelper;
 import in.maithilart.common.batch.MaithilBatchJob;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.dto.MaithilResponse;
-import in.maithilart.payment.client.CartClient;
 import in.maithilart.payment.client.OrderClient;
 import in.maithilart.payment.client.dto.OrderResponse;
 import in.maithilart.payment.dto.PaymentResponse;
@@ -32,18 +31,15 @@ public class ReconcilePendingPaymentsJob implements MaithilBatchJob {
     private final PaymentTransactionRepository paymentRepository;
     private final RazorpayClient razorpayClient;
     private final OrderClient orderClient;
-    private final CartClient cartClient;
     private final PaymentEventBridge paymentEventBridge;
 
     public ReconcilePendingPaymentsJob(PaymentTransactionRepository paymentRepository,
                                        RazorpayClient razorpayClient,
                                        OrderClient orderClient,
-                                       CartClient cartClient,
                                        PaymentEventBridge paymentEventBridge) {
         this.paymentRepository = paymentRepository;
         this.razorpayClient = razorpayClient;
         this.orderClient = orderClient;
-        this.cartClient = cartClient;
         this.paymentEventBridge = paymentEventBridge;
     }
 
@@ -120,14 +116,6 @@ public class ReconcilePendingPaymentsJob implements MaithilBatchJob {
                             orderClient.updateOrderStatus(saved.getOrderId(),
                                     String.valueOf(MaithilConstants.ORDER_CONFIRMED),
                                     MaithilConstants.PAYMENT_SUCCESS);
-                            if (saved.getUserId() != null) {
-                                try {
-                                    cartClient.clearCart(saved.getUserId().toString());
-                                } catch (Exception cartEx) {
-                                    log.warn("Cart clear skipped during payment reconciliation for userId={}: {}",
-                                            saved.getUserId(), cartEx.getMessage());
-                                }
-                            }
                             paymentEventBridge.publishPaymentSuccess(toResponse(saved));
                         }
                         reconciledSuccess++;
