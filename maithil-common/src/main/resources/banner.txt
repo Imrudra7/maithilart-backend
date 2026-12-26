@@ -1,8 +1,8 @@
-${AnsiColor.BRIGHT_CYAN}  ____    _   _   ____    ____       _       ____     ___     ___   _____
- |  _ \  | | | | |  _ \  |  _ \     / \     | __ )   / _ \   / _ \ |_   _|
- | |_) | | | | | | | | | | |_) |   / _ \    |  _ \  | | | | | | | |  | |
- |  _ <  | |_| | | |_| | |  _ <   / ___ \   | |_) | | |_| | | |_| |  | |
- |_| \_\  \___/  |____/  |_| \_\ /_/   \_\  |____/   \___/   \___/   |_|
-${AnsiColor.YELLOW} ==========================================================================
-${AnsiColor.BRIGHT_WHITE} :: Rudra Boot ::   ${AnsiColor.BRIGHT_GREEN}${spring-boot.formatted-version}${AnsiColor.DEFAULT}  |  ${AnsiColor.BRIGHT_CYAN}${spring.application.name:maithilart-service}${AnsiColor.DEFAULT}
-${AnsiColor.BRIGHT_BLACK} (c) 2026 Rudra Kumar Jha (Imrudra7) - MaithilArt Platform - All Rights Reserved${AnsiColor.DEFAULT}
+${AnsiColor.BRIGHT_GREEN}  .         ____     __  __      ____       ____       ___       ${AnsiColor.BRIGHT_CYAN}__ _ _
+${AnsiColor.BRIGHT_GREEN} /\\       / __ \   / / / /     / __ \     / __ \     /   |      ${AnsiColor.BRIGHT_CYAN}\ \ \ \
+${AnsiColor.BRIGHT_GREEN}( ( )     / /_/ /  / / / /     / / / /    / /_/ /    / /| |       ${AnsiColor.BRIGHT_CYAN}) ) ) )
+${AnsiColor.BRIGHT_GREEN} \\/     / _, _/  / /_/ /     / /_/ /    / _, _/    / ___ |      ${AnsiColor.BRIGHT_CYAN}/ / / /
+${AnsiColor.BRIGHT_GREEN}  '     /_/ |_|   \____/     /_____/    /_/ |_|    /_/  |_|     ${AnsiColor.BRIGHT_CYAN}/ / / /
+${AnsiColor.YELLOW}===============================================================${AnsiColor.BRIGHT_CYAN}/_/_/_/
+${AnsiColor.BRIGHT_WHITE} :: Rudra Boot ::   ${AnsiColor.BRIGHT_GREEN}${spring-boot.formatted-version}${AnsiColor.DEFAULT}  |  ${AnsiColor.BRIGHT_CYAN}${spring.application.name:maithilart-service}${AnsiColor.DEFAULT}  (${AnsiColor.YELLOW}port ${server.port:default}${AnsiColor.DEFAULT})
+${AnsiColor.BRIGHT_BLACK} Copyright (c) 2026 Rudra Kumar Jha (Imrudra7) - MaithilArt Platform - All Rights Reserved${AnsiColor.DEFAULT}
