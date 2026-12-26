@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -20,8 +22,28 @@ public class GlobalGatewaySecurityFilter implements GlobalFilter, Ordered {
     @Value("${gateway.secret}")
     private String gatewaySecret;
 
+    @Value("${maithil.security.expose-docs:false}")
+    private boolean exposeDocs;
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        String path = exchange.getRequest().getURI().getPath();
+
+        // Block external access to internal service endpoints, actuator internals, and API docs in prod
+        boolean isInternalPath = path.contains("/internal/");
+        boolean isBlockedActuator = path.startsWith("/actuator") && !path.equals("/actuator/health")
+                && !path.startsWith("/actuator/health/");
+        boolean isBlockedDocs = !exposeDocs && (path.startsWith("/v3/api-docs") || path.startsWith("/swagger"));
+
+        if (isInternalPath || isBlockedActuator || isBlockedDocs) {
+            exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+            exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+            byte[] bytes = "{\"error\":\"FORBIDDEN\",\"message\":\"Endpoint not accessible via public gateway\"}"
+                    .getBytes();
+            return exchange.getResponse()
+                    .writeWith(Mono.just(exchange.getResponse().bufferFactory().wrap(bytes)));
+        }
+
         // Strip any client-supplied internal headers before adding the gateway-owned secret.
         ServerHttpRequest request = exchange.getRequest().mutate()
                 .headers(headers -> CLIENT_FORBIDDEN_HEADERS.forEach(headers::remove))
@@ -33,7 +55,7 @@ public class GlobalGatewaySecurityFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // Isko sabse pehle chalna chahiye (-1 priority)
+        // Sabse pehle chalna chahiye (-1 priority)
         return -1;
     }
 }
