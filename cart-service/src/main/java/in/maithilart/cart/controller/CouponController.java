@@ -1,5 +1,6 @@
 package in.maithilart.cart.controller;
 
+import in.maithilart.cart.dto.CreateCouponRequest;
 import in.maithilart.cart.entity.Coupon;
 import in.maithilart.cart.service.CouponService;
 import in.maithilart.common.context.provider.CurrentUserProvider;
@@ -66,8 +67,18 @@ public class CouponController {
 
     @PostMapping("/cart/api/admin/coupons")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<MaithilResponse<Coupon>> createCoupon(@RequestBody Coupon request) {
-        Coupon created = couponService.createCoupon(request);
+    public ResponseEntity<MaithilResponse<Coupon>> createCoupon(@RequestBody CreateCouponRequest request) {
+        Coupon coupon = new Coupon();
+        coupon.setCode(request.getCode());
+        coupon.setDiscountType(request.getDiscountType());
+        coupon.setDiscountValue(request.getDiscountValue());
+        coupon.setMinOrderAmount(request.getMinOrderAmount());
+        coupon.setMaxDiscountAmount(request.getMaxDiscountAmount());
+        coupon.setExpiresAt(request.getExpiresAt());
+        if (request.getActive() != null) {
+            coupon.setActive(request.getActive());
+        }
+        Coupon created = couponService.createCoupon(coupon);
         return ResponseEntity.ok(MaithilResponse.success("COUPON_CREATED", "Coupon created", created));
     }
 
