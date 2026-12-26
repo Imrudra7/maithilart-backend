@@ -9,17 +9,21 @@ import in.maithilart.notification.entity.Notification;
 import in.maithilart.notification.repository.NotificationDeliveryRepository;
 import in.maithilart.notification.repository.NotificationRepository;
 import in.maithilart.notification.service.INotificationService;
+import in.maithilart.notification.service.TelegramAlertService;
 
 @Service
 public class NotificationService implements INotificationService {
 
 	private final NotificationRepository notificationRepository;
 	private final NotificationDispatcher dispatcher;
+	private final TelegramAlertService telegramAlertService;
 
 
-	public NotificationService(NotificationRepository notificationRepository, NotificationDispatcher dispatcher) {
+	public NotificationService(NotificationRepository notificationRepository, NotificationDispatcher dispatcher,
+			TelegramAlertService telegramAlertService) {
 		this.notificationRepository = notificationRepository;
 		this.dispatcher = dispatcher;
+		this.telegramAlertService = telegramAlertService;
 	}
 
 	@Override
@@ -31,7 +35,9 @@ public class NotificationService implements INotificationService {
 		System.out.println("Processing delivery: " + delivery.getDeliveryId() + " | Notification: "
 				+ notification.getNotificationId() + " | Channel: " + notification.getChannel());
 		
-		return dispatcher.dispatch(notification, delivery);	
+		EmailProviderResult result = dispatcher.dispatch(notification, delivery);
+		telegramAlertService.notifyIfImportant(notification);
+		return result;
 		
 
 	}
