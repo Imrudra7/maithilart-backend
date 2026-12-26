@@ -114,7 +114,7 @@ public class OAuthService {
                 user.setEmail(claims.email());
                 user.setFullName(resolveFullName(claims.name(), claims.email()));
                 user.setPassword(passwordEncoder.encode(generateRandomSecret()));
-                user.setRoles(Set.of(Role.USER));
+                user.setRoles(new java.util.HashSet<>(Set.of(Role.USER)));
                 user.setEnabled(true);
                 user.setAccountLocked(false);
                 user.setFailedLoginAttempts(0);
