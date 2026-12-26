@@ -18,6 +18,7 @@ import in.maithilart.cart.service.ICartService;
 import in.maithilart.cart.util.CartCurrentUserProvider;
 import in.maithilart.common.constants.MaithilConstants;
 import in.maithilart.common.dto.MaithilResponse;
+import in.maithilart.common.annotation.Idempotent;
 import in.maithilart.common.security.MaithilPrincipal;
 import jakarta.validation.Valid;
 
@@ -44,6 +45,7 @@ public class CartController {
 	}
 
 	@PostMapping
+	@Idempotent(ttlMinutes = 5)
 	public ResponseEntity<MaithilResponse<CartResponse>> addToCart(@Valid @RequestBody AddCartItemRequest request) {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		CartResponse response = cartService.addToCart(request, principal.getUserId());

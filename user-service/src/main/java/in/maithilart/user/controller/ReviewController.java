@@ -1,6 +1,7 @@
 package in.maithilart.user.controller;
 
 import in.maithilart.common.dto.MaithilResponse;
+import in.maithilart.common.annotation.Idempotent;
 import in.maithilart.common.security.MaithilPrincipal;
 import in.maithilart.user.dto.ProductReviewsSummaryResponse;
 import in.maithilart.user.dto.ReviewRequest;
@@ -41,6 +42,7 @@ public class ReviewController {
 
     @PostMapping("/user/api/reviews")
     @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    @Idempotent(ttlMinutes = 10)
     public ResponseEntity<MaithilResponse<ReviewResponse>> submitReview(@Valid @RequestBody ReviewRequest request) {
         MaithilPrincipal principal = currentUserProvider.getCurrentUser();
         ReviewResponse saved = reviewService.submitReview(principal, request);

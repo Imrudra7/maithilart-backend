@@ -130,6 +130,7 @@ public class OrderController {
 	 * @throws Exception 
 	 */
 	@DeleteMapping("/{orderId}")
+	@Idempotent(ttlMinutes = 30)
 	public ResponseEntity<MaithilResponse<OrderResponse>> cancelOrder(@PathVariable UUID orderId) throws Exception {
 		MaithilPrincipal principal = currentUserProvider.getCurrentUser();
 		OrderResponse response = orderService.cancelOrder(orderId, principal.getUserId());
@@ -139,6 +140,7 @@ public class OrderController {
 	}
 
 	@PatchMapping("/{orderId}/cancel")
+	@Idempotent(ttlMinutes = 30)
 	public ResponseEntity<MaithilResponse<OrderResponse>> cancelOrderPatch(@PathVariable UUID orderId) throws Exception {
 		return cancelOrder(orderId);
 	}
