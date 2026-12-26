@@ -1,5 +1,6 @@
 package in.maithilart.gateway.security;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -39,7 +40,7 @@ public class GlobalGatewaySecurityFilter implements GlobalFilter, Ordered {
             exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
             exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
             byte[] bytes = "{\"error\":\"FORBIDDEN\",\"message\":\"Endpoint not accessible via public gateway\"}"
-                    .getBytes();
+                    .getBytes(StandardCharsets.UTF_8);
             return exchange.getResponse()
                     .writeWith(Mono.just(exchange.getResponse().bufferFactory().wrap(bytes)));
         }

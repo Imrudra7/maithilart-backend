@@ -1,5 +1,6 @@
 package in.maithilart.gateway.ratelimit;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
 	@SuppressWarnings("null")
 	private Mono<DataBuffer> extracted(ServerWebExchange exchange,  String body) {
-		return Mono.just(exchange.getResponse().bufferFactory().wrap(body.getBytes()));
+		return Mono.just(exchange.getResponse().bufferFactory().wrap(body.getBytes(StandardCharsets.UTF_8)));
 	}
 
 	@Override
