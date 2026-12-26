@@ -42,11 +42,14 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
 		String key = keyGenerator.generate(exchange);
 		boolean isStrictAuth = AUTH_STRICT_PATHS.stream().anyMatch(path::equals);
-		boolean allowed = isStrictAuth
-				? rateLimitService.isAuthAllowed("auth:" + path + ":" + key)
-				: rateLimitService.isAllowed(key);
+		RateLimitService.RateLimitDecision decision = isStrictAuth
+				? rateLimitService.evaluateAuth("auth:" + path + ":" + key)
+				: rateLimitService.evaluateDefault(key);
 
-		if (allowed) {
+		exchange.getResponse().getHeaders().set("X-RateLimit-Limit", String.valueOf(decision.limit()));
+		exchange.getResponse().getHeaders().set("X-RateLimit-Remaining", String.valueOf(decision.remaining()));
+
+		if (decision.allowed()) {
 			return chain.filter(exchange);
 		}
 
@@ -54,6 +57,9 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
 
 		exchange.getResponse().setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
 		exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
+		if (decision.retryAfterSeconds() > 0) {
+			exchange.getResponse().getHeaders().set("Retry-After", String.valueOf(decision.retryAfterSeconds()));
+		}
 
 		String body = """
 				{

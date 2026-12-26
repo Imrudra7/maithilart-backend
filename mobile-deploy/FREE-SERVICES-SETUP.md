@@ -57,3 +57,11 @@ All integrations below are **100% free tier** and **opt-in via environment varia
 
 ## 6. UptimeRobot (Free 50 Monitors)
 - Add HTTP monitor for `https://server.maithilart.in/actuator/health` (5-min interval) + `https://maithilart.in` -> connect Telegram/Email alert.
+
+## 7. Google Gmail Mailbox (`support@maithilart.in` ↔ Gmail, Free)
+1. **Receive in Gmail:** Cloudflare Dashboard -> `maithilart.in` -> **Email -> Email Routing** -> create `support@maithilart.in` & `orders@maithilart.in` -> forward to your Gmail.
+2. **Reply as `support@maithilart.in` from Gmail:**
+   - Enable 2-Step Verification on your Google Account -> create a **Google App Password**.
+   - Gmail -> **Settings -> See all settings -> Accounts and Import -> Send mail as -> Add another email address** (`support@maithilart.in`, untick "Treat as an alias").
+   - SMTP Server: `smtp.gmail.com`, Port: `587` (TLS), Username: `<your-gmail>@gmail.com`, Password: `<16-char App Password>`.
+   - Verify via the confirmation code delivered to your Gmail!
