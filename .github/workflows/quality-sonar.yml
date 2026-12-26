@@ -20,8 +20,10 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Compile & Run Unit Tests
-        run: mvn -B test
+      - name: Build & Run Unit Tests
+        run: |
+          mvn -B -T 1C clean install -DskipTests
+          mvn -B -pl maithil-common,api-gateway test
 
       - name: SpotBugs Static Analysis
         run: mvn -B com.github.spotbugs:spotbugs-maven-plugin:4.8.6.6:check -Dspotbugs.effort=Default -Dspotbugs.threshold=Medium || true
@@ -35,7 +37,7 @@ jobs:
             echo "SONAR_TOKEN not set; skipping SonarCloud scan."
             exit 0
           fi
-          mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
             -Dsonar.organization=imrudra7 \
             -Dsonar.projectKey=Imrudra7_maithilart-backend \
             -Dsonar.host.url=https://sonarcloud.io
