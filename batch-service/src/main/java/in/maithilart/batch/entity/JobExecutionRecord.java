@@ -50,6 +50,9 @@ public class JobExecutionRecord {
     @Column(name = "exit_message", columnDefinition = "TEXT")
     private String exitMessage;
 
+    @Column(name = "result_snapshot", columnDefinition = "TEXT")
+    private String resultSnapshot;
+
     @Column(name = "executed_by", length = 100)
     private String executedBy = "SYSTEM";
 
@@ -276,6 +279,14 @@ public class JobExecutionRecord {
 
     public void setExitMessage(String exitMessage) {
         this.exitMessage = exitMessage;
+    }
+
+    public String getResultSnapshot() {
+        return resultSnapshot;
+    }
+
+    public void setResultSnapshot(String resultSnapshot) {
+        this.resultSnapshot = resultSnapshot;
     }
 
     public String getExecutedBy() {

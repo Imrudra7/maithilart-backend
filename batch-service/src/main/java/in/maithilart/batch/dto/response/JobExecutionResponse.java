@@ -21,6 +21,7 @@ public class JobExecutionResponse {
     private String runtimeParameters;
     private Integer exitCode;
     private String exitMessage;
+    private String resultSnapshot;
     private String executedBy;
     private List<JobStepExecutionResponse> steps;
     private LocalDateTime createdAt;
@@ -70,6 +71,7 @@ public class JobExecutionResponse {
         private String runtimeParameters;
         private Integer exitCode;
         private String exitMessage;
+    private String resultSnapshot;
         private String executedBy;
         private List<JobStepExecutionResponse> steps;
         private LocalDateTime createdAt;
@@ -263,6 +265,14 @@ public class JobExecutionResponse {
 
     public void setExitMessage(String exitMessage) {
         this.exitMessage = exitMessage;
+    }
+
+    public String getResultSnapshot() {
+        return resultSnapshot;
+    }
+
+    public void setResultSnapshot(String resultSnapshot) {
+        this.resultSnapshot = resultSnapshot;
     }
 
     public String getExecutedBy() {

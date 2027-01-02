@@ -205,7 +205,9 @@ public class JobExecutionService {
             execRecord.setEndTime(LocalDateTime.now());
             execRecord.setDurationMs(duration);
             execRecord.setExitCode(0);
-            execRecord.setExitMessage("Job completed successfully in " + duration + " ms");
+            if (execRecord.getExitMessage() == null || execRecord.getExitMessage().isBlank()) {
+                execRecord.setExitMessage("Job completed successfully in " + duration + " ms");
+            }
             log.info("Job [{}] execution [{}] COMPLETED successfully in {} ms", job.getJobCode(), execId, duration);
 
         } catch (Exception e) {
@@ -312,7 +314,7 @@ public class JobExecutionService {
     }
 
     public JobExecutionResponse mapToResponse(JobExecutionRecord record) {
-        return JobExecutionResponse.builder()
+        JobExecutionResponse res = JobExecutionResponse.builder()
                 .id(record.getId())
                 .executionId(record.getExecutionId())
                 .jobDefinitionId(record.getJobDefinition().getId())
@@ -341,5 +343,7 @@ public class JobExecutionService {
                         .build()).toList() : null)
                 .createdAt(record.getCreatedAt())
                 .build();
+        res.setResultSnapshot(record.getResultSnapshot());
+        return res;
     }
 }

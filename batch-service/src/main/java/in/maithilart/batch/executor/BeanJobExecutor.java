@@ -204,6 +204,15 @@ public class BeanJobExecutor implements JobExecutor {
                     ? beanResponse.getProcessedCount()
                     : 1L;
             step.setWriteCount(writes);
+            if (beanResponse != null) {
+                if (beanResponse.getMessage() != null && !beanResponse.getMessage().isBlank()) {
+                    execution.setExitMessage(beanResponse.getMessage());
+                }
+                try {
+                    execution.setResultSnapshot(objectMapper.writeValueAsString(beanResponse));
+                } catch (Exception ignored) {
+                }
+            }
             log.info("Microservice [{}] bean [{}] executed successfully: {}",
                     target.getServiceId(), job.getBeanName(), beanResponse != null ? beanResponse.getMessage() : "OK");
             return;
