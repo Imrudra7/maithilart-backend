@@ -22,9 +22,11 @@ public class CleanupUserActivityEventsJob implements MaithilBatchJob {
 
     @Override
     @Transactional
-    public BatchJobExecutionResult execute(Map<String, String> parameters) {
-        int retentionDays = parseInt(parameters != null ? parameters.get("retentionDays") : null, 30);
-        boolean dryRun = Boolean.parseBoolean(parameters != null ? parameters.getOrDefault("dryRun", "false") : "false");
+    public BatchJobExecutionResult execute(Map<String, Object> parameters) {
+        int retentionDays = parseInt(parameters != null && parameters.get("retentionDays") != null
+                ? parameters.get("retentionDays").toString() : null, 30);
+        boolean dryRun = parameters != null && parameters.get("dryRun") != null
+                && Boolean.parseBoolean(parameters.get("dryRun").toString());
 
         Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
         long affected = dryRun
