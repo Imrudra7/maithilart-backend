@@ -431,6 +431,18 @@ public class BatchJobCatalogSeeder {
                                 param("retentionDays", "45", "NUMBER", "Retention window in days")
                         )),
 
+                // ================= USER SERVICE (ACTIVITY CLEANUP) =================
+                remote("USER_CLEANUP_ACTIVITY_EVENTS",
+                        "User: Cleanup Old Activity Events",
+                        "user-service",
+                        "cleanupUserActivityEventsJob",
+                        "0 30 3 * * *",
+                        "Purges user_activity_events older than retentionDays (default 30) to keep Cloud SQL storage lean. Standard cadence: daily 03:30 IST.",
+                        List.of(
+                                param("retentionDays", "30", "NUMBER", "Retention window in days"),
+                                param("dryRun", "false", "BOOLEAN", "Preview count without deleting")
+                        )),
+
                 // ================= BATCH SERVICE (INTERNAL TEST & QA) =================
                 internal("BATCH_DIAGNOSTIC_TEST",
                         "Batch QA: Internal Diagnostic Smoke Test",

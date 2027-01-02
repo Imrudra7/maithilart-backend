@@ -103,9 +103,18 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 					builder.header("X-Token-Issuer", claims.getIssuer());
 
 					List<String> roles = claims.get("roles", List.class);
+					String rolesStr = roles != null ? String.join(",", roles) : "";
 					if (roles != null) {
-						builder.header("X-Roles", String.join(",", roles));
+						builder.header("X-Roles", rolesStr);
 					}
+
+					recordLivePresenceAsync(
+							claims.getSubject(),
+							claims.get("email", String.class),
+							claims.get("fullName", String.class),
+							rolesStr,
+							request.getURI().getPath(),
+							request.getRemoteAddress() != null ? request.getRemoteAddress().getAddress().getHostAddress() : "");
 
 					return chain.filter(exchange.mutate().request(builder.build()).build());
 
@@ -120,6 +129,27 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 	private Mono<Void> unauthorized(ServerWebExchange exchange) {
 		exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
 		return exchange.getResponse().setComplete();
+	}
+
+	private void recordLivePresenceAsync(String userId, String email, String fullName, String roles, String path, String ip) {
+		if (userId == null || userId.isBlank()) {
+			return;
+		}
+		long now = System.currentTimeMillis();
+		String metaJson = String.format(
+				"{\"userId\":\"%s\",\"email\":\"%s\",\"fullName\":\"%s\",\"roles\":\"%s\",\"lastPath\":\"%s\",\"lastEvent\":\"API_CALL\",\"ipAddress\":\"%s\",\"lastSeenAt\":\"%s\"}",
+				escapeJson(userId), escapeJson(email), escapeJson(fullName), escapeJson(roles),
+				escapeJson(path), escapeJson(ip), java.time.Instant.ofEpochMilli(now).toString());
+
+		redisTemplate.opsForZSet().add("live:users:active", userId, now)
+				.then(redisTemplate.opsForValue().set("live:user:meta:" + userId, metaJson, java.time.Duration.ofMinutes(5)))
+				.onErrorResume(ex -> Mono.empty())
+				.subscribe();
+	}
+
+	private String escapeJson(String s) {
+		if (s == null) return "";
+		return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
 	}
 
 	public static class Config {

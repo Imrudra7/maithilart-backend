@@ -115,6 +115,7 @@ public class AuthService implements IAuthService {
 
 		// 2. Token se JTI (ID) aur Expiry nikalo
 		String jti = jwtService.extractId(token);
+		String userId = jwtService.extractClaim(token, Claims::getSubject);
 		Date expiration = jwtService.extractClaim(token, Claims::getExpiration);
 
 		// 3. TTL calculate karo (Kitni der tak blacklist mein rakhna hai)
@@ -126,6 +127,10 @@ public class AuthService implements IAuthService {
 			try {
 
 				redisTemplate.opsForValue().set(jti, "revoked", Duration.ofMillis(ttl));
+				if (userId != null && !userId.isBlank()) {
+					redisTemplate.opsForZSet().remove("live:users:active", userId);
+					redisTemplate.delete("live:user:meta:" + userId);
+				}
 
 			} catch (RedisConnectionFailureException ex) {
 				throw new MaithilException("LOGOUT_FAILED",
