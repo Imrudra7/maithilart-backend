@@ -114,7 +114,7 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 							claims.get("fullName", String.class),
 							rolesStr,
 							request.getURI().getPath(),
-							request.getRemoteAddress() != null ? request.getRemoteAddress().getAddress().getHostAddress() : "");
+							resolveClientIp(request));
 
 					return chain.filter(exchange.mutate().request(builder.build()).build());
 
@@ -145,6 +145,18 @@ public class JwtAuthGatewayFilterFactory extends AbstractGatewayFilterFactory<Jw
 				.then(redisTemplate.opsForValue().set("live:user:meta:" + userId, metaJson, java.time.Duration.ofMinutes(5)))
 				.onErrorResume(ex -> Mono.empty())
 				.subscribe();
+	}
+
+	private String resolveClientIp(ServerHttpRequest req) {
+		String cfIp = req.getHeaders().getFirst("CF-Connecting-IP");
+		if (cfIp != null && !cfIp.isBlank()) {
+			return cfIp.trim();
+		}
+		String xff = req.getHeaders().getFirst("X-Forwarded-For");
+		if (xff != null && !xff.isBlank()) {
+			return xff.split(",")[0].trim();
+		}
+		return req.getRemoteAddress() != null ? req.getRemoteAddress().getAddress().getHostAddress() : "";
 	}
 
 	private String escapeJson(String s) {

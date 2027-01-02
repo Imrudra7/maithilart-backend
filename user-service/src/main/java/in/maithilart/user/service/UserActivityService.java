@@ -118,14 +118,30 @@ public class UserActivityService {
                     }
                 }
             }
+            redisTemplate.opsForZSet().removeRangeByScore("live:visitors:ips", 0, cutoffMs);
+            Set<String> activeIps = redisTemplate.opsForZSet().reverseRange("live:visitors:ips", 0, 199);
+            List<Map<String, Object>> visitorIps = new ArrayList<>();
+            if (activeIps != null) {
+                for (String ip : activeIps) {
+                    String rawIp = redisTemplate.opsForValue().get("live:visitor:ip:" + ip);
+                    if (rawIp != null && !rawIp.isBlank()) {
+                        visitorIps.add(objectMapper.readValue(rawIp, new TypeReference<Map<String, Object>>() {}));
+                    } else {
+                        redisTemplate.opsForZSet().remove("live:visitors:ips", ip);
+                    }
+                }
+            }
+
             return Map.of(
                     "count", users.size(),
                     "windowMinutes", clampedMinutes,
-                    "users", users
+                    "users", users,
+                    "visitorIpCount", visitorIps.size(),
+                    "visitorIps", visitorIps
             );
         } catch (Exception ex) {
             log.warn("Failed to read live users from Redis: {}", ex.getMessage());
-            return Map.of("count", 0, "windowMinutes", clampedMinutes, "users", List.of());
+            return Map.of("count", 0, "windowMinutes", clampedMinutes, "users", List.of(), "visitorIpCount", 0, "visitorIps", List.of());
         }
     }
 
