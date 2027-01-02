@@ -209,7 +209,7 @@ public class BeanJobExecutor implements JobExecutor {
                     execution.setExitMessage(beanResponse.getMessage());
                 }
                 try {
-                    execution.setResultSnapshot(objectMapper.writeValueAsString(beanResponse));
+                    execution.setResultSnapshot(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(beanResponse));
                 } catch (Exception ignored) {
                 }
             }
