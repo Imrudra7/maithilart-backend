@@ -59,7 +59,7 @@ public class CancelUnpaidPendingOrdersJob implements MaithilBatchJob {
     @Transactional
     public BatchJobExecutionResult execute(Map<String, Object> parameters) {
         int cutoffMinutes = Math.max(1, BatchParamHelper.getIntAny(
-                parameters, 30, "timeoutMinutes", "cutoffMinutes"));
+                parameters, 10, "timeoutMinutes", "cutoffMinutes"));
         boolean dryRun = BatchParamHelper.getBoolean(parameters, "dryRun", false);
         Instant cutoff = Instant.now().minus(cutoffMinutes, ChronoUnit.MINUTES);
 

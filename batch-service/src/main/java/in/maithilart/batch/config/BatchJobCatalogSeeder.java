@@ -111,7 +111,7 @@ public class BatchJobCatalogSeeder {
                         "0 */5 * * * *",
                         "Auto-cancels PENDING_PAYMENT orders older than timeoutMinutes, releases reserved stock via EventBus, and logs status history. Standard cadence: every 5 minutes.",
                         List.of(
-                                param("timeoutMinutes", "30", "NUMBER", "Age in minutes before unpaid order is cancelled"),
+                                param("timeoutMinutes", "10", "NUMBER", "Age in minutes before unpaid order is cancelled"),
                                 param("dryRun", "false", "BOOLEAN", "Preview without cancelling when true")
                         )),
                 remote("ORD_CANCEL_STUCK_PROCESSING",
