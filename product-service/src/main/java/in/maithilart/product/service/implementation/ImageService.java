@@ -10,8 +10,11 @@ import java.util.List;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 
 import org.slf4j.Logger;
@@ -26,6 +29,7 @@ import in.maithilart.product.service.storage.ImageStorageProvider;
 public class ImageService {
 
     private static final Logger log = LoggerFactory.getLogger(ImageService.class);
+    private static final int MAX_DECODE_DIMENSION = 1600;
 
     private final ImageStorageProvider storageProvider;
 
@@ -70,7 +74,7 @@ public class ImageService {
 
     private byte[] convertToWebp(byte[] sourceBytes) {
         try {
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(sourceBytes));
+            BufferedImage image = readSubsampledImage(sourceBytes);
             if (image == null) {
                 return null;
             }
@@ -100,9 +104,40 @@ public class ImageService {
             } finally {
                 writer.dispose();
             }
-        } catch (Exception ex) {
-            log.warn("WebP conversion failed, falling back to original image: {}", ex.getMessage());
+        } catch (Throwable ex) {
+            log.warn("WebP conversion failed ({}), falling back to original image: {}",
+                    ex.getClass().getSimpleName(), ex.getMessage());
             return null;
+        }
+    }
+
+    private BufferedImage readSubsampledImage(byte[] sourceBytes) throws IOException {
+        try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(sourceBytes))) {
+            if (iis == null) {
+                return null;
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) {
+                return ImageIO.read(new ByteArrayInputStream(sourceBytes));
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                int maxDim = Math.max(width, height);
+                int subsample = 1;
+                while (maxDim / subsample > MAX_DECODE_DIMENSION) {
+                    subsample++;
+                }
+                ImageReadParam param = reader.getDefaultReadParam();
+                if (subsample > 1) {
+                    param.setSourceSubsampling(subsample, subsample, 0, 0);
+                }
+                return reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 
