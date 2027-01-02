@@ -33,7 +33,7 @@ public class SecurityConfig {
                     .policy("camera=(), microphone=(), geolocation=()"))
             )
             .authorizeExchange(ex -> ex
-                .pathMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/metrics/**", "/actuator/prometheus").permitAll()
                 .pathMatchers("/actuator/**").denyAll()
                 .pathMatchers("/auth/**").permitAll()
                 .anyExchange().permitAll()

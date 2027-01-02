@@ -32,8 +32,11 @@ public class GlobalGatewaySecurityFilter implements GlobalFilter, Ordered {
 
         // Block external access to internal service endpoints, actuator internals, and API docs in prod
         boolean isInternalPath = path.contains("/internal/");
+        boolean isLoopback = exchange.getRequest().getRemoteAddress() != null
+                && exchange.getRequest().getRemoteAddress().getAddress().isLoopbackAddress();
+        boolean isAllowedInternalMetric = isLoopback && (path.startsWith("/actuator/metrics") || path.equals("/actuator/prometheus"));
         boolean isBlockedActuator = path.startsWith("/actuator") && !path.equals("/actuator/health")
-                && !path.startsWith("/actuator/health/");
+                && !path.startsWith("/actuator/health/") && !isAllowedInternalMetric;
         boolean isBlockedDocs = !exposeDocs && (path.startsWith("/v3/api-docs") || path.startsWith("/swagger"));
 
         if (isInternalPath || isBlockedActuator || isBlockedDocs) {
