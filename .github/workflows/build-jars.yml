@@ -1,0 +1,44 @@
+name: Build & Publish Prebuilt JARs
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-jars:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Build all modules (skip tests)
+        run: mvn -B -T 2 -DskipTests clean package
+
+      - name: Collect service JARs
+        run: |
+          mkdir -p dist
+          for svc in auth-service user-service product-service cart-service order-service payment-service inventory-service notification-service maithil-eventbus batch-service api-gateway; do
+            cp "$svc/target/$svc-0.0.1-SNAPSHOT.jar" "dist/"
+          done
+          ls -lh dist/
+
+      - name: Publish to rolling latest-build release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: Latest Prebuilt JARs (main)
+          prerelease: true
+          overwrite_files: true
+          files: dist/*.jar
